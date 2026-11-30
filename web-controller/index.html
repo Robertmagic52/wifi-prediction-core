@@ -692,7 +692,7 @@
       <!-- Hero Card -->
       <div class="ios26-card">
         <div class="wifi-hero">
-          <div class="wifi-hero-icon">
+          <div class="wifi-hero-icon" id="wifiHeroIcon">
             <svg width="30" height="22" viewBox="0 0 30 22" fill="none">
               <circle cx="15" cy="18.5" r="2.6" fill="#0A84FF"/>
               <path d="M8.5 13.5a9.2 9.2 0 0 1 13 0" stroke="#0A84FF" stroke-width="3.2" stroke-linecap="round"/>
@@ -1743,6 +1743,9 @@
 
     document.addEventListener("keydown", e => {
       if (e.key.toLowerCase() === "v" && !manualTyping) window.triggerWifiGlitch();
+    });
+    document.getElementById("wifiHeroIcon").addEventListener("click", () => {
+      window.triggerWifiGlitch();
     });
     let lastTitleTap = 0;
     document.getElementById("wifiHeroTitle").addEventListener("click", () => {
