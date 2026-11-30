@@ -1,0 +1,474 @@
+/*
+ * Wi-Fi Mentalism Prediction Device - M5Stack Basic Core V2.7 Edition
+ *
+ * Hardware: M5Stack ESP32 Basic Core IoT Dev Kit V2.7 (3 physical buttons + 2" LCD)
+ * Required Libraries (Arduino Library Manager):
+ *   1. M5Unified (by M5Stack)
+ *   2. NimBLE-Arduino (by h2zero)
+ *
+ * Physical Button Controls (Blind Pocket Input):
+ *   - Short Click:
+ *       - Button A: Next Suit in CHaSeD order (Clubs -> Hearts -> Spades -> Diamonds)
+ *       - Button B: Add +5 to card value
+ *       - Button C: Add +1 to card value
+ *   - Long Press (~0.6s):
+ *       - Button A: Previous Suit (-1 Suit)
+ *       - Button B: Subtract -5 from card value
+ *       - Button C: Subtract -1 from card value (e.g. 8 -> 7)
+ *   - Double Click:
+ *       - Button A: Clear current card input
+ *       - Button B: STOP active broadcast & reset
+ *       - Button C: Toggle screen backlight (Stealth Mode)
+ *   - Auto-Lock: 5 seconds after your last press (configurable below or via BLE "LOCK:3"), it locks in & broadcasts!
+ *
+ * BLE Input (iPhone / Web / API Peek):
+ *   - Send any newline-separated text over BLE to display on screen & broadcast as Wi-Fi.
+ *   - Send "LOCK:3" (or any number of seconds) to change auto-lock delay on the fly.
+ *   - Send "STOP" to stop broadcasting.
+ */
+
+#include <M5Unified.h>
+#include <WiFi.h>
+#include "esp_wifi.h"
+#include <NimBLEDevice.h>
+
+#define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
+#define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
+#define NOTIFY_UUID         "beb5483e-36e1-4688-b7f5-ea07361b26a9"
+
+NimBLECharacteristic* pNotifyChar = nullptr;
+
+#define MAX_SSIDS 20
+#define WIFI_CHANNEL 6
+#define BROADCAST_DURATION_MS 120000 // 2 minutes auto-shutoff
+#define POCKET_FLOOD_MODE     true   // true = pocket buttons fill screen (18x); false = single line
+
+// Display styles for predictions
+enum DisplayStyle {
+  STYLE_TEXT,        // "Seven of Hearts"
+  STYLE_EMOJI,       // "7 ♥️"
+  STYLE_HACKER_SOME, // "S3ven 0f H3art$"
+  STYLE_HACKER_ALL   // "$3v3n 0f H34r7$"
+};
+DisplayStyle currentStyle = STYLE_TEXT;
+
+// Auto-lock delay after last button press (5000 ms = 5 seconds)
+unsigned long cardLockDelayMs = 5000;
+
+String ssids[MAX_SSIDS];
+int ssidCount = 0;
+bool isBroadcasting = false;
+unsigned long broadcastStartTime = 0;
+bool screenOn = true;
+
+// CHaSeD Suit & Card Input State
+const char* suitNames[4] = { "Clubs", "Hearts", "Spades", "Diamonds" };
+const char* suitEmojis[4] = { "♣️", "♥️", "♠️", "♦️" };
+const char* shortRanks[14] = {
+  "--", "A", "2", "3", "4", "5", "6", "7",
+  "8", "9", "10", "J", "Q", "K"
+};
+const char* rankNames[14] = {
+  "--", "Ace", "Two", "Three", "Four", "Five", "Six", "Seven",
+  "Eight", "Nine", "Ten", "Jack", "Queen", "King"
+};
+int selectedSuit = -1; // -1 = none selected yet
+int selectedValue = 0; // 0 = none, 1..13 = Ace..King
+bool pendingCardLock = false;
+unsigned long lastButtonPressTime = 0;
+
+// Minimal 802.11 Beacon Frame template
+uint8_t beaconHeader[38] = {
+  0x80, 0x00,                         // Frame Control: Beacon
+  0x00, 0x00,                         // Duration
+  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // Destination: Broadcast
+  0x02, 0x00, 0x00, 0x00, 0x00, 0x01, // Source MAC (modified per SSID)
+  0x02, 0x00, 0x00, 0x00, 0x00, 0x01, // BSSID (modified per SSID)
+  0x00, 0x00,                         // Sequence Control
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // Timestamp
+  0x64, 0x00,                         // Beacon Interval (100 TU)
+  0x11, 0x00,                         // Capability Info (0x11 = Lock icon, 0x01 = Open)
+  0x00, 0x00                          // Tag 0 (SSID), Length placeholder
+};
+
+uint8_t beaconTail[13] = {
+  0x01, 0x08, 0x82, 0x84, 0x8b, 0x96, 0x24, 0x30, 0x48, 0x6c, // Supported Rates
+  0x03, 0x01, WIFI_CHANNEL                                    // DS Parameter (Channel)
+};
+
+void sendBeacon(const String& ssid, uint8_t index) {
+  uint8_t len = min((int)ssid.length(), 32);
+  uint8_t packet[128];
+
+  memcpy(packet, beaconHeader, 38);
+  packet[15] = index + 1;
+  packet[21] = index + 1;
+  packet[37] = len;
+
+  memcpy(packet + 38, ssid.c_str(), len);
+  memcpy(packet + 38 + len, beaconTail, 13);
+
+  esp_wifi_80211_tx(WIFI_IF_AP, packet, 38 + len + 13, false);
+}
+
+void drawScreen() {
+  if (!screenOn) return;
+
+  M5.Display.fillScreen(TFT_BLACK);
+  M5.Display.setTextSize(2);
+
+  // Top Status Bar
+  M5.Display.setCursor(8, 8);
+  if (isBroadcasting) {
+    unsigned long secsLeft = (BROADCAST_DURATION_MS - (millis() - broadcastStartTime)) / 1000;
+    M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
+    M5.Display.printf("TX ACTIVE (%lus)", secsLeft);
+  } else {
+    M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
+    M5.Display.print("READY (BLE ON)");
+  }
+
+  M5.Display.drawFastHLine(0, 32, 320, TFT_DARKGREY);
+
+  // Main Content: either card builder or active peek/SSIDs
+  M5.Display.setCursor(8, 46);
+  if (pendingCardLock || (selectedSuit >= 0 || selectedValue > 0)) {
+    M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
+    M5.Display.setTextSize(2);
+    M5.Display.println("CARD INPUT:");
+    M5.Display.setTextSize(3);
+    M5.Display.setCursor(8, 80);
+    M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+    String rankStr = rankNames[selectedValue];
+    String suitStr = (selectedSuit >= 0) ? suitNames[selectedSuit] : "--";
+    M5.Display.printf("%s of\n %s", rankStr.c_str(), suitStr.c_str());
+  } else if (isBroadcasting && ssidCount > 0) {
+    M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+    M5.Display.setTextSize(2);
+    for (int i = 0; i < min(ssidCount, 6); i++) {
+      M5.Display.setCursor(8, 44 + (i * 24));
+      M5.Display.println(ssids[i]);
+    }
+  } else {
+    M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    M5.Display.setTextSize(2);
+    M5.Display.setCursor(8, 70);
+    M5.Display.println("Waiting for card");
+    M5.Display.setCursor(8, 96);
+    M5.Display.println("or BLE peek...");
+  }
+
+  // Bottom Button Legend
+  M5.Display.drawFastHLine(0, 206, 320, TFT_DARKGREY);
+  M5.Display.setTextSize(2);
+  M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  M5.Display.setCursor(14, 214);
+  M5.Display.print("[Suit]    [+5]     [+1]");
+}
+
+void clearCardInput() {
+  selectedSuit = -1;
+  selectedValue = 0;
+  pendingCardLock = false;
+  drawScreen();
+}
+
+void stopBroadcast() {
+  isBroadcasting = false;
+  ssidCount = 0;
+  selectedSuit = -1;
+  selectedValue = 0;
+  pendingCardLock = false;
+  drawScreen();
+}
+
+String applyHackerStyle(String text, bool replaceAll) {
+  String out = "";
+  int matchCount = 0;
+  for (int i = 0; i < (int)text.length(); i++) {
+    char c = text[i];
+    char lower = tolower(c);
+    char sub = 0;
+
+    if (lower == 'e') sub = '3';
+    else if (lower == 's') sub = '$';
+    else if (lower == 'a') sub = '4';
+    else if (lower == 'o') sub = '0';
+    else if (lower == 'i' || lower == 'l') sub = '1';
+    else if (lower == 't') sub = '7';
+
+    if (sub != 0) {
+      matchCount++;
+      // "ALL" swaps every match; "SOME" swaps roughly half (every other match)
+      if (replaceAll || (matchCount % 2 == 1)) {
+        out += sub;
+        continue;
+      }
+    }
+    out += c;
+  }
+  return out;
+}
+
+String formatCardPrediction(int val, int suit) {
+  if (currentStyle == STYLE_EMOJI) {
+    return String(shortRanks[val]) + " " + suitEmojis[suit];
+  }
+  String spelled = String(rankNames[val]) + " of " + suitNames[suit];
+  if (currentStyle == STYLE_HACKER_SOME) return applyHackerStyle(spelled, false);
+  if (currentStyle == STYLE_HACKER_ALL)  return applyHackerStyle(spelled, true);
+  return spelled;
+}
+
+void triggerFlood(String phrase) {
+  phrase.trim();
+  if (phrase.length() == 0) return;
+  ssidCount = 18;
+  for (int i = 0; i < ssidCount; i++) {
+    int lead = i / 5;   // 0..3 leading spaces
+    int trail = i % 5;  // 0..4 trailing spaces
+    String line = "";
+    for (int s = 0; s < lead; s++) line += ' ';
+    line += phrase;
+    for (int s = 0; s < trail; s++) line += ' ';
+    ssids[i] = line.substring(0, 32);
+  }
+  selectedSuit = -1;
+  selectedValue = 0;
+  pendingCardLock = false;
+  isBroadcasting = true;
+  broadcastStartTime = millis();
+  drawScreen();
+}
+
+void scanRoomWifiAndNotify() {
+  int n = WiFi.scanNetworks(false, false, false, 150);
+  String result = "";
+  int count = 0;
+  for (int i = 0; i < n && count < 10; i++) {
+    String name = WiFi.SSID(i);
+    name.trim();
+    if (name.length() > 0 && name != "hidden_setup") {
+      if (count > 0) result += "\n";
+      result += name;
+      count++;
+    }
+  }
+  WiFi.scanDelete();
+  if (pNotifyChar != nullptr && result.length() > 0) {
+    pNotifyChar->setValue(result.c_str());
+    pNotifyChar->notify();
+  }
+}
+
+void startBroadcastFromLines(String input) {
+  input.trim();
+  if (input.equalsIgnoreCase("STOP")) {
+    stopBroadcast();
+    return;
+  }
+  if (input.equalsIgnoreCase("SCAN")) {
+    scanRoomWifiAndNotify();
+    return;
+  }
+
+  // Allow changing auto-lock delay over BLE, e.g. "LOCK:3" (seconds)
+  if (input.startsWith("LOCK:") || input.startsWith("lock:")) {
+    int secs = input.substring(5).toInt();
+    if (secs >= 1 && secs <= 30) {
+      cardLockDelayMs = (unsigned long)secs * 1000UL;
+      drawScreen();
+    }
+    return;
+  }
+
+  // Allow changing pocket button style over BLE: STYLE:TEXT | EMOJI | HACKER_SOME | HACKER_ALL
+  if (input.startsWith("STYLE:") || input.startsWith("style:")) {
+    String mode = input.substring(6);
+    mode.trim();
+    mode.toUpperCase();
+    if (mode == "EMOJI") currentStyle = STYLE_EMOJI;
+    else if (mode == "HACKER_SOME") currentStyle = STYLE_HACKER_SOME;
+    else if (mode == "HACKER_ALL") currentStyle = STYLE_HACKER_ALL;
+    else currentStyle = STYLE_TEXT;
+    drawScreen();
+    return;
+  }
+
+  // "FLOOD:<text>" expands one phrase into 18 unnumbered SSIDs (unique via subtle spacing)
+  if (input.startsWith("FLOOD:") || input.startsWith("flood:")) {
+    triggerFlood(input.substring(6));
+    return;
+  }
+
+  ssidCount = 0;
+  int start = 0;
+  while (ssidCount < MAX_SSIDS && start < (int)input.length()) {
+    int nl = input.indexOf('\n', start);
+    if (nl == -1) nl = input.length();
+    String line = input.substring(start, nl);
+    line.trim();
+    if (line.length() > 0) {
+      ssids[ssidCount++] = line.substring(0, 32);
+    }
+    start = nl + 1;
+  }
+
+  if (ssidCount > 0) {
+    selectedSuit = -1;
+    selectedValue = 0;
+    pendingCardLock = false;
+    isBroadcasting = true;
+    broadcastStartTime = millis();
+    drawScreen();
+  }
+}
+
+class WriteCallback : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+    std::string val = pChar->getValue();
+    startBroadcastFromLines(String(val.c_str()));
+  }
+};
+
+void handlePhysicalButtons() {
+  M5.update();
+
+  // --- DOUBLE CLICKS (Utility Actions) ---
+  if (M5.BtnA.wasDoubleClicked()) {
+    clearCardInput();
+    return;
+  }
+  if (M5.BtnB.wasDoubleClicked()) {
+    stopBroadcast();
+    return;
+  }
+  if (M5.BtnC.wasDoubleClicked()) {
+    screenOn = !screenOn;
+    M5.Display.setBrightness(screenOn ? 128 : 0);
+    if (screenOn) drawScreen();
+    return;
+  }
+
+  bool changed = false;
+
+  // --- SHORT CLICKS (Add / Next) ---
+  if (M5.BtnA.wasSingleClicked()) {
+    selectedSuit = (selectedSuit + 1) % 4;
+    changed = true;
+  }
+  if (M5.BtnB.wasSingleClicked()) {
+    selectedValue = (selectedValue == 0) ? 5 : ((selectedValue - 1 + 5) % 13) + 1;
+    changed = true;
+  }
+  if (M5.BtnC.wasSingleClicked()) {
+    selectedValue = (selectedValue == 0) ? 1 : (selectedValue % 13) + 1;
+    changed = true;
+  }
+
+  // --- LONG PRESSES (Subtract / Previous) ---
+  if (M5.BtnA.wasHold()) {
+    selectedSuit = (selectedSuit <= 0) ? 3 : (selectedSuit - 1);
+    changed = true;
+  }
+  if (M5.BtnB.wasHold()) {
+    if (selectedValue == 0) {
+      selectedValue = 8; // 13 - 5
+    } else {
+      selectedValue = ((selectedValue - 1 - 5 + 13) % 13) + 1;
+    }
+    changed = true;
+  }
+  if (M5.BtnC.wasHold()) {
+    if (selectedValue == 0) {
+      selectedValue = 13; // Wrap down to King
+    } else {
+      selectedValue = ((selectedValue - 2 + 13) % 13) + 1;
+    }
+    changed = true;
+  }
+
+  if (changed) {
+    lastButtonPressTime = millis();
+    pendingCardLock = (selectedSuit >= 0 && selectedValue > 0);
+    drawScreen();
+  }
+
+  // Auto-lock & broadcast after cardLockDelayMs (default 5s) of inactivity
+  if (pendingCardLock && (millis() - lastButtonPressTime >= cardLockDelayMs)) {
+    pendingCardLock = false;
+    String formatted = formatCardPrediction(selectedValue, selectedSuit);
+    if (POCKET_FLOOD_MODE) {
+      triggerFlood(formatted);
+    } else {
+      ssids[0] = String(" ") + formatted;
+      ssidCount = 1;
+      isBroadcasting = true;
+      broadcastStartTime = millis();
+      drawScreen();
+    }
+  }
+}
+
+void setup() {
+  auto cfg = M5.config();
+  M5.begin(cfg);
+  M5.Display.setRotation(1);
+  M5.Display.setBrightness(128);
+
+  // Set 0.6s hold threshold for subtracting values
+  M5.BtnA.setHoldThresh(600);
+  M5.BtnB.setHoldThresh(600);
+  M5.BtnC.setHoldThresh(600);
+
+  // Start hidden AP so the Wi-Fi radio is active on Channel 6
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP("hidden_setup", nullptr, WIFI_CHANNEL, 1);
+
+  // Start BLE Server disguised as a common tracker
+  NimBLEDevice::init("Tile_8F2A");
+  NimBLEServer* pServer = NimBLEDevice::createServer();
+  NimBLEService* pService = pServer->createService(SERVICE_UUID);
+  NimBLECharacteristic* pChar = pService->createCharacteristic(
+    CHARACTERISTIC_UUID,
+    NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
+  );
+  pChar->setCallbacks(new WriteCallback());
+
+  pNotifyChar = pService->createCharacteristic(
+    NOTIFY_UUID,
+    NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY
+  );
+  pService->start();
+
+  NimBLEAdvertising* pAdv = NimBLEDevice::getAdvertising();
+  pAdv->addServiceUUID(SERVICE_UUID);
+  pAdv->start();
+
+  drawScreen();
+}
+
+unsigned long lastScreenRefresh = 0;
+
+void loop() {
+  handlePhysicalButtons();
+
+  if (isBroadcasting) {
+    // Auto-shutoff after 2 minutes
+    if (millis() - broadcastStartTime > BROADCAST_DURATION_MS) {
+      stopBroadcast();
+    } else {
+      for (int i = 0; i < ssidCount; i++) {
+        sendBeacon(ssids[i], i);
+        delay(5);
+      }
+      // Refresh countdown on screen once per second
+      if (millis() - lastScreenRefresh > 1000) {
+        lastScreenRefresh = millis();
+        drawScreen();
+      }
+    }
+  } else {
+    delay(15);
+  }
+}

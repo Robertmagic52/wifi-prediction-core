@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Settings</title>
+  <style>
+    :root {
+      --ios-bg: #000000;
+      --ios-card: #1c1c1e;
+      --ios-sep: #2c2c2e;
+      --ios-blue: #0a84ff;
+      --ios-green: #30d158;
+      --ios-text: #ffffff;
+      --ios-muted: #8e8e93;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      color: var(--ios-text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", sans-serif;
+    }
+
+    .screen {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      flex-direction: column;
+    }
+    .screen.active { display: flex; }
+
+    /* ================= VIEW 1: FAKE iOS LOCKSCREEN ================= */
+    #lockscreen {
+      background: radial-gradient(circle at 30% 20%, #1d2b44 0%, #0d1321 55%, #05070c 100%);
+      justify-content: space-between;
+      padding: max(48px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+      align-items: center;
+    }
+    .ls-top {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+    .ls-lock-icon {
+      font-size: 1.1rem;
+      opacity: 0.9;
+      cursor: pointer;
+    }
+    .ls-prompt {
+      font-size: 1.25rem;
+      font-weight: 400;
+      letter-spacing: -0.01em;
+      text-align: center;
+      min-height: 28px;
+      transition: all 0.15s ease;
+    }
+    .ls-dots {
+      display: flex;
+      gap: 18px;
+      margin-top: 10px;
+    }
+    .ls-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.85);
+      transition: background 0.12s ease;
+    }
+    .ls-dot.filled {
+      background: #ffffff;
+    }
+
+    /* Discreet API Peeks on Lockscreen */
+    .ls-apis {
+      width: 100%;
+      max-width: 340px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .ls-api-pill {
+      background: rgba(255, 255, 255, 0.11);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-radius: 14px;
+      padding: 8px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .ls-api-pill:active { background: rgba(255,255,255,0.22); }
+    .ls-api-name {
+      color: rgba(255,255,255,0.65);
+      font-weight: 500;
+      margin-right: 8px;
+      white-space: nowrap;
+    }
+    .ls-api-val {
+      color: #ffffff;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Passcode Keypad */
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 76px);
+      gap: 16px 24px;
+      justify-content: center;
+    }
+    .key-btn {
+      width: 76px;
+      height: 76px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.1s ease;
+    }
+    .key-btn:active {
+      background: rgba(255, 255, 255, 0.36);
+    }
+    .key-num {
+      font-size: 2rem;
+      font-weight: 400;
+      line-height: 1;
+    }
+    .key-sub {
+      font-size: 0.62rem;
+      letter-spacing: 0.12em;
+      font-weight: 600;
+      margin-top: 2px;
+      opacity: 0.85;
+    }
+    .ls-bottom-row {
+      width: 100%;
+      max-width: 280px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 8px;
+      font-size: 1rem;
+      color: rgba(255,255,255,0.9);
+    }
+    .ls-text-btn {
+      background: none;
+      border: none;
+      color: #ffffff;
+      font-size: 1rem;
+      cursor: pointer;
+      padding: 8px 12px;
+    }
+    .ble-tiny-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.2);
+    }
+    .ble-tiny-dot.on { background: var(--ios-green); }
+
+    /* ================= VIEW 2: FAKE iOS SETTINGS -> WI-FI ================= */
+    #wifiScreen {
+      background: var(--ios-bg);
+      padding-top: max(12px, env(safe-area-inset-top));
+    }
+    .ios-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      font-size: 1.05rem;
+    }
+    .ios-back {
+      color: var(--ios-blue);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      background: none;
+      border: none;
+      font-size: 1.05rem;
+      padding: 4px 0;
+    }
+    .ios-title {
+      font-weight: 600;
+      font-size: 1.05rem;
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    .wifi-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 16px 40px;
+    }
+    .ios-group {
+      background: var(--ios-card);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+    .ios-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      min-height: 46px;
+      border-bottom: 0.5px solid var(--ios-sep);
+      font-size: 1.02rem;
+    }
+    .ios-row:last-child { border-bottom: none; }
+    .ios-section-header {
+      font-size: 0.8rem;
+      color: var(--ios-muted);
+      text-transform: uppercase;
+      padding: 0 16px 6px;
+      letter-spacing: 0.02em;
+    }
+    .ios-toggle {
+      width: 51px;
+      height: 31px;
+      border-radius: 16px;
+      background: var(--ios-green);
+      position: relative;
+    }
+    .ios-toggle::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 27px;
+      height: 27px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+    .wifi-icons {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ios-text);
+    }
+    .wifi-info-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 1.2px solid var(--ios-blue);
+      color: var(--ios-blue);
+      font-size: 0.75rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: Georgia, serif;
+      font-style: italic;
+    }
+    .wifi-check {
+      color: var(--ios-blue);
+      font-weight: 600;
+      margin-right: 6px;
+    }
+
+    /* ================= GLITCH OVERLAY ANIMATION ================= */
+    #glitchOverlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9999;
+      display: none;
+      background: transparent;
+    }
+    #glitchOverlay.active {
+      display: block;
+      animation: glitchFlash 0.85s steps(2, end);
+    }
+    .glitching {
+      animation: glitchShake 0.85s steps(3, end);
+    }
+    @keyframes glitchShake {
+      0% { transform: translate(0,0); filter: hue-rotate(0deg) contrast(1); }
+      15% { transform: translate(-6px, 3px) skewX(3deg); filter: hue-rotate(90deg) contrast(2.2) invert(0.15); }
+      30% { transform: translate(7px, -4px) skewX(-5deg); filter: saturate(3) contrast(2.5); }
+      45% { transform: translate(-4px, 2px); filter: invert(0.85) hue-rotate(180deg); }
+      65% { transform: translate(5px, -2px) skewX(4deg); filter: contrast(3) brightness(1.4); }
+      85% { transform: translate(-2px, 1px); filter: hue-rotate(45deg); }
+      100% { transform: translate(0,0); filter: none; }
+    }
+    @keyframes glitchFlash {
+      0% { background: rgba(0, 255, 170, 0.12); }
+      25% { background: repeating-linear-gradient(0deg, rgba(255,0,80,0.22) 0px, rgba(0,255,255,0.22) 4px, transparent 8px); }
+      50% { background: rgba(255, 255, 255, 0.25); }
+      75% { background: repeating-linear-gradient(0deg, rgba(0,0,0,0.7) 0px, rgba(0,255,100,0.3) 3px, transparent 6px); }
+      100% { background: transparent; }
+    }
+
+    /* ================= MODALS (MANUAL KEYBOARD & SETTINGS) ================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 1000;
+    }
+    .modal-backdrop.active { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 360px;
+      background: #1c1c1e;
+      border: 1px solid #3a3a3c;
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 85vh;
+      overflow-y: auto;
+    }
+    .modal-card h3 { margin: 0; font-size: 1.05rem; }
+    .modal-input, .modal-select {
+      width: 100%;
+      background: #121214;
+      border: 1px solid #3a3a3c;
+      border-radius: 10px;
+      color: #fff;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .modal-btn {
+      background: var(--ios-blue);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 11px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .modal-btn.secondary {
+      background: #2c2c2e;
+      color: #fff;
+    }
+    .api-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #121214;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== 1. FAKE iOS LOCKSCREEN ==================== -->
+  <div id="lockscreen" class="screen active">
+    <div class="ls-top">
+      <div class="ls-lock-icon" id="lockIconBtn" title="Long-press for Settings">🔒</div>
+      <div class="ls-prompt" id="lsPrompt">Enter Passcode</div>
+      <div class="ls-dots">
+        <div class="ls-dot" id="dot0"></div>
+        <div class="ls-dot" id="dot1"></div>
+        <div class="ls-dot" id="dot2"></div>
+      </div>
+    </div>
+
+    <!-- Discreet API Peeks List -->
+    <div class="ls-apis" id="lsApiList"></div>
+
+    <!-- Keypad -->
+    <div class="keypad">
+      <button class="key-btn" data-key="1"><span class="key-num">1</span><span class="key-sub"></span></button>
+      <button class="key-btn" data-key="2"><span class="key-num">2</span><span class="key-sub">ABC</span></button>
+      <button class="key-btn" data-key="3"><span class="key-num">3</span><span class="key-sub">DEF</span></button>
+      <button class="key-btn" data-key="4"><span class="key-num">4</span><span class="key-sub">GHI</span></button>
+      <button class="key-btn" data-key="5"><span class="key-num">5</span><span class="key-sub">JKL</span></button>
+      <button class="key-btn" data-key="6"><span class="key-num">6</span><span class="key-sub">MNO</span></button>
+      <button class="key-btn" data-key="7"><span class="key-num">7</span><span class="key-sub">PQRS</span></button>
+      <button class="key-btn" data-key="8"><span class="key-num">8</span><span class="key-sub">TUV</span></button>
+      <button class="key-btn" data-key="9"><span class="key-num">9</span><span class="key-sub">WXYZ</span></button>
+      <div></div>
+      <button class="key-btn" data-key="0"><span class="key-num">0</span></button>
+      <div></div>
+    </div>
+
+    <div class="ls-bottom-row">
+      <button class="ls-text-btn" id="btnOpenSettings" style="opacity:0.55;font-size:0.85rem;">Emergency</button>
+      <div class="ble-tiny-dot" id="bleDot"></div>
+      <button class="ls-text-btn" id="btnCancel">Cancel</button>
+    </div>
+  </div>
+
+  <!-- ==================== 2. FAKE iOS WI-FI SCREEN ==================== -->
+  <div id="wifiScreen" class="screen">
+    <div class="ios-nav">
+      <button class="ios-back" id="btnBackToLock">‹ Settings</button>
+      <div class="ios-title" id="wifiTitle">Wi-Fi</div>
+      <div style="width:60px;"></div>
+    </div>
+
+    <div class="wifi-scroll">
+      <div class="ios-group">
+        <div class="ios-row">
+          <span>Wi-Fi</span>
+          <div class="ios-toggle"></div>
+        </div>
+        <div class="ios-row" id="connectedWifiRow">
+          <span><span class="wifi-check">✓</span><span id="connectedWifiName">Home-5G</span></span>
+          <div class="wifi-icons">
+            <span>🔒</span>
+            <span>📶</span>
+            <span class="wifi-info-btn">i</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ios-section-header">Other Networks</div>
+      <div class="ios-group" id="otherNetworksList"></div>
+    </div>
+  </div>
+
+  <div id="glitchOverlay"></div>
+
+  <!-- ==================== MANUAL KEYBOARD MODAL (CANCEL) ==================== -->
+  <div id="manualModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h3>Custom Input</h3>
+      <input type="text" id="manualTextInput" class="modal-input" placeholder="Type prediction & hit Enter...">
+      <div style="display:flex;gap:8px;">
+        <button class="modal-btn secondary" id="btnCloseManual" style="flex:1;">Back</button>
+        <button class="modal-btn" id="btnSubmitManual" style="flex:1;">Enter</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SETTINGS & API MANAGER MODAL ==================== -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h3>Performer Settings</h3>
+
+      <button class="modal-btn" id="btnBleConnect">Connect M5Stack Core (BLE)</button>
+      <button class="modal-btn secondary" id="btnScanRoom">Scan Real Room Wi-Fi</button>
+
+      <label style="font-size:0.8rem;color:#8e8e93;">Display Style</label>
+      <select id="styleSelect" class="modal-select">
+        <option value="TEXT">Spelled Out (Seven of Hearts)</option>
+        <option value="EMOJI">Value + Emoji (7 ♥️)</option>
+        <option value="HACKER">Hacker Look (S3v3n 0f...)</option>
+      </select>
+
+      <label style="font-size:0.8rem;color:#8e8e93;">Hacker Lookalikes</label>
+      <select id="leetSelect" class="modal-select">
+        <option value="NONE">None</option>
+        <option value="SOME" selected>Some</option>
+        <option value="ALL">All</option>
+      </select>
+
+      <label style="display:flex;align-items:center;gap:8px;font-size:0.88rem;">
+        <input type="checkbox" id="chkFlood" checked>
+        <span>Flood Screen (18x) + Broadcast to Core</span>
+      </label>
+
+      <hr style="border:none;border-top:1px solid #3a3a3c;width:100%;">
+      <div style="font-size:0.85rem;font-weight:600;">Configured APIs (shown on Lockscreen)</div>
+      <div id="settingsApiList" style="display:flex;flex-direction:column;gap:6px;"></div>
+
+      <input type="text" id="newApiName" class="modal-input" placeholder="Label (e.g. Pre-Show Pal)">
+      <input type="url" id="newApiUrl" class="modal-input" placeholder="https://your-app.vercel.app/api/peek">
+      <button class="modal-btn secondary" id="btnAddApi">+ Add API Endpoint</button>
+
+      <button class="modal-btn" id="btnCloseSettings" style="margin-top:6px;">Done</button>
+    </div>
+  </div>
+
+  <script>
+    const SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+    const CHAR_UUID    = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+    const NOTIFY_UUID  = "beb5483e-36e1-4688-b7f5-ea07361b26a9";
+
+    let bleDevice = null;
+    let bleWriteChar = null;
+    let bleNotifyChar = null;
+
+    // Passcode & Prediction State
+    let digits = "";
+    let pendingPrediction = "";
+    let isGlitched = false;
+
+    const SUIT_MAP = { "1": "Clubs", "2": "Hearts", "3": "Spades", "4": "Diamonds" };
+    const SUIT_EMOJIS = { Clubs: "♣️", Hearts: "♥️", Spades: "♠️", Diamonds: "♦️" };
+    const RANK_WORDS = {
+      "01": "Ace", "02": "Two", "03": "Three", "04": "Four", "05": "Five",
+      "06": "Six", "07": "Seven", "08": "Eight", "09": "Nine", "10": "Ten",
+      "11": "Jack", "12": "Queen", "13": "King"
+    };
+    const SHORT_RANKS = {
+      "01": "A", "02": "2", "03": "3", "04": "4", "05": "5",
+      "06": "6", "07": "7", "08": "8", "09": "9", "10": "10",
+      "11": "J", "12": "Q", "13": "K"
+    };
+
+    // Real nearby Wi-Fi networks (updated via Core SCAN or fallback)
+    let roomNetworks = [
+      "xfinitywifi", "ATT-5G-842", "Guest_Network", "NETGEAR92",
+      "Linksys0412", "DIRECT-HP-LaserJet", "Verizon_7K4M", "TP-Link_2.4G"
+    ];
+
+    // Saved APIs
+    let savedApis = JSON.parse(localStorage.getItem("magic_saved_apis") || "[]");
+    let apiCache = {}; // { url: fetchedText }
+
+    // Elements
+    const lockscreen = document.getElementById("lockscreen");
+    const wifiScreen = document.getElementById("wifiScreen");
+    const lsPrompt = document.getElementById("lsPrompt");
+    const lsApiList = document.getElementById("lsApiList");
+    const otherNetworksList = document.getElementById("otherNetworksList");
+    const glitchOverlay = document.getElementById("glitchOverlay");
+
+    const styleSelect = document.getElementById("styleSelect");
+    const leetSelect = document.getElementById("leetSelect");
+    const chkFlood = document.getElementById("chkFlood");
+
+    // ================= DISPLAY FORMATTING =================
+    function applyHackerLook(text, level) {
+      if (level === "NONE") return text;
+      const map = { e: "3", s: "$", a: "4", o: "0", i: "1", l: "1", t: "7" };
+      let count = 0;
+      return [...text].map(ch => {
+        const sub = map[ch.toLowerCase()];
+        if (sub) {
+          count++;
+          if (level === "ALL" || count % 2 === 1) return sub;
+        }
+        return ch;
+      }).join("");
+    }
+
+    function formatPrediction(rawText, suitName = null, rankCode = null) {
+      if (suitName && rankCode && styleSelect.value === "EMOJI") {
+        return `${SHORT_RANKS[rankCode]} ${SUIT_EMOJIS[suitName]}`;
+      }
+      if (styleSelect.value === "HACKER") {
+        return applyHackerLook(rawText, leetSelect.value);
+      }
+      return rawText;
+    }
+
+    // ================= LOCKSCREEN KEYPAD =================
+    function updateLockscreenUI() {
+      for (let i = 0; i < 3; i++) {
+        document.getElementById(`dot${i}`).classList.toggle("filled", i < digits.length);
+      }
+      if (digits.length === 0) {
+        lsPrompt.textContent = "Enter Passcode";
+      } else if (digits.length === 1) {
+        const s = SUIT_MAP[digits[0]];
+        lsPrompt.textContent = s ? s : "Invalid Suit (1-4)";
+      } else if (digits.length === 2) {
+        const s = SUIT_MAP[digits[0]] || "?";
+        lsPrompt.textContent = `${digits[1]}_ of ${s}`;
+      }
+    }
+
+    document.querySelectorAll(".key-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const k = btn.dataset.key;
+        if (digits.length >= 3) return;
+        digits += k;
+        updateLockscreenUI();
+
+        if (digits.length === 3) {
+          const suit = SUIT_MAP[digits[0]];
+          const rankCode = digits.slice(1);
+          const rankWord = RANK_WORDS[rankCode];
+          if (suit && rankWord) {
+            const raw = `${rankWord} of ${suit}`;
+            lsPrompt.textContent = raw;
+            pendingPrediction = formatPrediction(raw, suit, rankCode);
+            setTimeout(() => openFakeWifiScreen(), 220);
+          } else {
+            // Invalid code -> shake/clear
+            digits = "";
+            setTimeout(updateLockscreenUI, 300);
+          }
+        }
+      });
+    });
+
+    // Cancel Button -> Manual Keyboard Input
+    document.getElementById("btnCancel").addEventListener("click", () => {
+      digits = "";
+      updateLockscreenUI();
+      document.getElementById("manualModal").classList.add("active");
+      setTimeout(() => document.getElementById("manualTextInput").focus(), 100);
+    });
+
+    document.getElementById("btnCloseManual").addEventListener("click", () => {
+      document.getElementById("manualModal").classList.remove("active");
+    });
+
+    function submitManual() {
+      const val = document.getElementById("manualTextInput").value.trim();
+      if (!val) return;
+      document.getElementById("manualTextInput").value = "";
+      document.getElementById("manualModal").classList.remove("active");
+      pendingPrediction = formatPrediction(val);
+      openFakeWifiScreen();
+    }
+    document.getElementById("btnSubmitManual").addEventListener("click", submitManual);
+    document.getElementById("manualTextInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") submitManual();
+    });
+
+    // ================= FAKE WI-FI SCREEN & GLITCH =================
+    function renderWifiList(networks) {
+      otherNetworksList.innerHTML = "";
+      networks.forEach(name => {
+        const row = document.createElement("div");
+        row.className = "ios-row";
+        row.innerHTML = `
+          <span>${name}</span>
+          <div class="wifi-icons">
+            <span>🔒</span>
+            <span>📶</span>
+            <span class="wifi-info-btn">i</span>
+          </div>
+        `;
+        otherNetworksList.appendChild(row);
+      });
+    }
+
+    function openFakeWifiScreen() {
+      isGlitched = false;
+      renderWifiList(roomNetworks);
+      lockscreen.classList.remove("active");
+      wifiScreen.classList.add("active");
+      // Pre-scan real room Wi-Fi silently if Core is connected
+      if (bleWriteChar) sendBleCommand("SCAN");
+    }
+
+    window.triggerWifiGlitch = function() {
+      if (!wifiScreen.classList.contains("active") || isGlitched) return;
+      isGlitched = true;
+
+      // Start glitch animation
+      wifiScreen.classList.add("glitching");
+      glitchOverlay.classList.add("active");
+
+      // Simultaneously tell M5Stack Core to broadcast!
+      if (bleWriteChar && pendingPrediction) {
+        const cmd = chkFlood.checked ? `FLOOD:${pendingPrediction}` : ` ${pendingPrediction}`;
+        sendBleCommand(cmd);
+      }
+
+      setTimeout(() => {
+        const count = chkFlood.checked ? 14 : 1;
+        const hackedList = Array.from({ length: count }, () => pendingPrediction);
+        document.getElementById("connectedWifiName").textContent = pendingPrediction;
+        renderWifiList(hackedList);
+      }, 450);
+
+      setTimeout(() => {
+        wifiScreen.classList.remove("glitching");
+        glitchOverlay.classList.remove("active");
+      }, 850);
+    };
+
+    // Volume button listeners (AuraKit.volumeButtons.watch + desktop test key 'v' + double-tap Wi-Fi title)
+    function initAuraKit() {
+      if (typeof AuraKit === "undefined") return;
+      const attachWatchers = () => {
+        if (AuraKit.volumeButtons && typeof AuraKit.volumeButtons.watch === "function") {
+          AuraKit.volumeButtons.watch((d) => {
+            if (!d || !d.button) return;
+            window.triggerWifiGlitch();
+          });
+        }
+      };
+      if (typeof AuraKit.ready === "function") {
+        AuraKit.ready().then(attachWatchers).catch(() => {});
+      } else {
+        attachWatchers();
+      }
+    }
+    initAuraKit();
+
+    document.addEventListener("keydown", e => {
+      if (e.key.toLowerCase() === "v") window.triggerWifiGlitch();
+    });
+    let lastTitleTap = 0;
+    document.getElementById("wifiTitle").addEventListener("click", () => {
+      const now = Date.now();
+      if (now - lastTitleTap < 350) window.triggerWifiGlitch();
+      lastTitleTap = now;
+    });
+
+    document.getElementById("btnBackToLock").addEventListener("click", () => {
+      wifiScreen.classList.remove("active");
+      lockscreen.classList.add("active");
+      digits = "";
+      updateLockscreenUI();
+      if (bleWriteChar) sendBleCommand("STOP");
+    });
+
+    // ================= API MANAGER & LOCKSCREEN PEEKS =================
+    async function refreshAllApis() {
+      for (const api of savedApis) {
+        try {
+          const res = await fetch(api.url, { cache: "no-store" });
+          const ct = res.headers.get("content-type") || "";
+          let txt = "";
+          if (ct.includes("application/json")) {
+            const d = await res.json();
+            txt = (d.prediction || d.text || d.message || d.hit || "").toString().trim();
+          } else {
+            txt = (await res.text()).trim();
+          }
+          if (txt) apiCache[api.url] = txt;
+        } catch (_) {}
+      }
+      renderLockscreenApis();
+    }
+
+    function renderLockscreenApis() {
+      lsApiList.innerHTML = "";
+      savedApis.forEach(api => {
+        const pill = document.createElement("div");
+        pill.className = "ls-api-pill";
+        const val = apiCache[api.url] || "Tap to load...";
+        pill.innerHTML = `<span class="ls-api-name">${api.name}</span><span class="ls-api-val">${val}</span>`;
+        pill.addEventListener("click", async () => {
+          await refreshAllApis();
+          const chosen = apiCache[api.url];
+          if (chosen) {
+            pendingPrediction = formatPrediction(chosen);
+            openFakeWifiScreen();
+          }
+        });
+        lsApiList.appendChild(pill);
+      });
+    }
+
+    function renderSettingsApis() {
+      const list = document.getElementById("settingsApiList");
+      list.innerHTML = "";
+      savedApis.forEach((api, idx) => {
+        const row = document.createElement("div");
+        row.className = "api-item-row";
+        row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${api.name}</b>: ${api.url}</span>`;
+        const del = document.createElement("button");
+        del.textContent = "✕";
+        del.style.cssText = "background:#3b1818;color:#fca5a5;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;";
+        del.onclick = () => {
+          savedApis.splice(idx, 1);
+          localStorage.setItem("magic_saved_apis", JSON.stringify(savedApis));
+          renderSettingsApis();
+          renderLockscreenApis();
+        };
+        row.appendChild(del);
+        list.appendChild(row);
+      });
+    }
+
+    document.getElementById("btnAddApi").addEventListener("click", () => {
+      const name = document.getElementById("newApiName").value.trim();
+      const url = document.getElementById("newApiUrl").value.trim();
+      if (!name || !url) return;
+      savedApis.push({ name, url });
+      localStorage.setItem("magic_saved_apis", JSON.stringify(savedApis));
+      document.getElementById("newApiName").value = "";
+      document.getElementById("newApiUrl").value = "";
+      renderSettingsApis();
+      refreshAllApis();
+    });
+
+    // Settings Modal Open/Close (Emergency button or long-press lock icon)
+    document.getElementById("btnOpenSettings").addEventListener("click", () => {
+      renderSettingsApis();
+      document.getElementById("settingsModal").classList.add("active");
+    });
+    document.getElementById("btnCloseSettings").addEventListener("click", () => {
+      document.getElementById("settingsModal").classList.remove("active");
+    });
+
+    // ================= BLUETOOTH (M5STACK CORE) =================
+    async function sendBleCommand(text) {
+      if (!bleWriteChar) return;
+      try {
+        await bleWriteChar.writeValue(new TextEncoder().encode(text));
+      } catch (err) {
+        console.error("BLE write error:", err);
+      }
+    }
+
+    document.getElementById("btnBleConnect").addEventListener("click", async () => {
+      try {
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: "Tile_" }],
+          optionalServices: [SERVICE_UUID]
+        });
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        bleWriteChar = await service.getCharacteristic(CHAR_UUID);
+        bleNotifyChar = await service.getCharacteristic(NOTIFY_UUID);
+
+        await bleNotifyChar.startNotifications();
+        bleNotifyChar.addEventListener("characteristicvaluechanged", e => {
+          const decoded = new TextDecoder().decode(e.target.value);
+          const lines = decoded.split("\n").map(s => s.trim()).filter(Boolean);
+          if (lines.length > 0) {
+            roomNetworks = lines;
+            if (wifiScreen.classList.contains("active") && !isGlitched) {
+              renderWifiList(roomNetworks);
+            }
+          }
+        });
+
+        document.getElementById("bleDot").classList.add("on");
+        document.getElementById("btnBleConnect").textContent = "M5Stack Core Connected ✓";
+        sendBleCommand("SCAN");
+      } catch (err) {
+        alert("BLE Error: " + err.message);
+      }
+    });
+
+    document.getElementById("btnScanRoom").addEventListener("click", () => {
+      if (!bleWriteChar) return alert("Connect to M5Stack Core first!");
+      sendBleCommand("SCAN");
+    });
+
+    // Initial load
+    renderLockscreenApis();
+    refreshAllApis();
+    setInterval(refreshAllApis, 5000);
+  </script>
+</body>
+</html>
