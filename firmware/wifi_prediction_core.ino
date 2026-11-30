@@ -25,8 +25,20 @@
 
 #include <M5Unified.h>
 #include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
 #include "esp_wifi.h"
 #include <NimBLEDevice.h>
+#include "web_app.h"
+
+// Local Offline Server Config (Hacker-style)
+#define AP_SSID "WIFI"
+#define AP_PASS "Shinlim1"
+#define LOCAL_HOST "magic.hacker"
+
+DNSServer dnsServer;
+WebServer webServer(80);
+String lastScannedWifi = "";
 
 #define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 #define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
@@ -123,7 +135,7 @@ void drawScreen() {
     M5.Display.printf("TX ACTIVE (%d SSIDs)", ssidCount);
   } else {
     M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
-    M5.Display.print("READY (BLE ON)");
+    M5.Display.print("WIFI: magic.hacker | BLE");
   }
 
   M5.Display.drawFastHLine(0, 32, 320, TFT_DARKGREY);
@@ -247,14 +259,14 @@ void triggerFlood(String phrase) {
   drawScreen();
 }
 
-void scanRoomWifiAndNotify() {
+String scanRoomWifi() {
   int n = WiFi.scanNetworks(false, false, false, 120);
   String result = "";
   int count = 0;
   for (int i = 0; i < n && count < 10; i++) {
     String name = WiFi.SSID(i);
     name.trim();
-    if (name.length() > 0 && name != "hidden_setup") {
+    if (name.length() > 0 && name != AP_SSID && name != "hidden_setup") {
       if (count > 0) result += "\n";
       result += name;
       count++;
@@ -263,7 +275,12 @@ void scanRoomWifiAndNotify() {
   WiFi.scanDelete();
   // Restore broadcast channel after scan
   esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
+  lastScannedWifi = result;
+  return result;
+}
 
+void scanRoomWifiAndNotify() {
+  String result = scanRoomWifi();
   if (pNotifyChar != nullptr && result.length() > 0) {
     pNotifyChar->setValue(result.c_str());
     pNotifyChar->notify();
@@ -422,6 +439,51 @@ void handlePhysicalButtons() {
   }
 }
 
+void setupLocalServer() {
+  dnsServer.start(53, "*", WiFi.softAPIP());
+
+  webServer.on("/", HTTP_GET, []() {
+    webServer.sendHeader("Content-Encoding", "gzip");
+    webServer.sendHeader("Cache-Control", "no-store");
+    webServer.send_P(200, "text/html", (const char*)WEB_APP_GZ, WEB_APP_GZ_LEN);
+  });
+
+  webServer.on("/api/status", HTTP_GET, []() {
+    webServer.sendHeader("Access-Control-Allow-Origin", "*");
+    String json = "{\"ok\":true,\"host\":\"magic.hacker\",\"tx\":" + String(isBroadcasting ? "true" : "false") + ",\"ssids\":" + String(ssidCount) + "}";
+    webServer.send(200, "application/json", json);
+  });
+
+  webServer.on("/api/scan", HTTP_GET, []() {
+    webServer.sendHeader("Access-Control-Allow-Origin", "*");
+    String list = scanRoomWifi();
+    webServer.send(200, "text/plain", list);
+  });
+
+  auto handleCmd = []() {
+    webServer.sendHeader("Access-Control-Allow-Origin", "*");
+    String cmd = "";
+    if (webServer.hasArg("cmd")) cmd = webServer.arg("cmd");
+    else if (webServer.hasArg("plain")) cmd = webServer.arg("plain");
+    cmd.trim();
+    if (cmd.length() > 0) {
+      processBleCommand(cmd);
+      webServer.send(200, "application/json", "{\"ok\":true}");
+    } else {
+      webServer.send(400, "application/json", "{\"ok\":false,\"error\":\"empty\"}");
+    }
+  };
+  webServer.on("/api/cmd", HTTP_POST, handleCmd);
+  webServer.on("/api/cmd", HTTP_GET, handleCmd);
+
+  webServer.onNotFound([]() {
+    webServer.sendHeader("Location", String("http://") + LOCAL_HOST + "/", true);
+    webServer.send(302, "text/plain", "");
+  });
+
+  webServer.begin();
+}
+
 void setup() {
   auto cfg = M5.config();
   M5.begin(cfg);
@@ -435,7 +497,9 @@ void setup() {
 
   // Use AP+STA mode so BOTH WiFi.scanNetworks() and raw AP beacon TX work
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP("hidden_setup", nullptr, WIFI_CHANNEL, 1);
+  WiFi.softAP(AP_SSID, AP_PASS, WIFI_CHANNEL, 0);
+  delay(100);
+  setupLocalServer();
 
   // Start BLE Server disguised as a common tracker
   NimBLEDevice::init("Tile_8F2A");
@@ -463,6 +527,9 @@ void setup() {
 }
 
 void loop() {
+  dnsServer.processNextRequest();
+  webServer.handleClient();
+
   // Safely process any BLE command on Core 1
   if (hasPendingBleCmd) {
     String cmd;
