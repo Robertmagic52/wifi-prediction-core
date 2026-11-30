@@ -538,8 +538,16 @@
       display: none;
     }
     #glitchCanvas.active { display: block; }
+    .glitch-bw-flash {
+      animation: bwFlash 0.11s steps(2, end) infinite;
+    }
+    @keyframes bwFlash {
+      0%   { filter: grayscale(1) contrast(2.4) brightness(1.1); transform: translate(0, 0); }
+      50%  { filter: grayscale(1) invert(1) contrast(2.6); transform: translate(-2px, 1px); }
+      100% { filter: grayscale(1) contrast(2.2); transform: translate(2px, -1px); }
+    }
     .glitching-screen {
-      animation: iosGlitchBody 0.16s steps(2, end) infinite;
+      animation: iosGlitchBody 0.14s steps(2, end) infinite;
     }
     .wifi-row-glitch {
       animation: rowJitter 0.12s steps(2, end) infinite;
@@ -1649,17 +1657,24 @@
         }
         ctx.clearRect(0, 0, glitchCanvas.width, glitchCanvas.height);
 
-        // Subtle thin LCD horizontal tear scanlines (keeps white iOS Settings visible)
-        if (Math.random() < 0.7) {
-          const tears = 2 + Math.floor(Math.random() * 5);
-          for (let i = 0; i < tears; i++) {
-            const y = Math.random() * glitchCanvas.height;
-            const h = 1 + Math.random() * 2.5;
-            ctx.fillStyle = Math.random() < 0.5
-              ? "rgba(255, 0, 128, 0.22)"
-              : "rgba(0, 210, 255, 0.22)";
-            ctx.fillRect((Math.random() - 0.5) * 24, y, glitchCanvas.width, h);
-          }
+        // Stage 2: Interference bands + thin LCD horizontal tear scanlines
+        const progress = elapsed / durationMs;
+        const intensity = progress < 0.2 ? 0.35 : (progress < 0.7 ? 1.0 : 0.45);
+        const tears = Math.floor((3 + Math.random() * 8) * intensity);
+        for (let i = 0; i < tears; i++) {
+          const y = Math.random() * glitchCanvas.height;
+          const h = 1 + Math.random() * (progress < 0.65 ? 5 : 2.5);
+          const pick = Math.random();
+          if (pick < 0.35) ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+          else if (pick < 0.68) ctx.fillStyle = "rgba(255, 0, 128, 0.24)";
+          else ctx.fillStyle = "rgba(0, 210, 255, 0.24)";
+          ctx.fillRect((Math.random() - 0.5) * 32, y, glitchCanvas.width, h);
+        }
+        // Subtle interference static flecks
+        const flecks = Math.floor(14 * intensity);
+        for (let j = 0; j < flecks; j++) {
+          ctx.fillStyle = Math.random() < 0.5 ? "rgba(255,255,255,0.4)" : "rgba(0,0,0,0.35)";
+          ctx.fillRect(Math.random() * glitchCanvas.width, Math.random() * glitchCanvas.height, 8 + Math.random() * 44, 1.5);
         }
 
         requestAnimationFrame(frame);
@@ -1688,29 +1703,50 @@
           sendCoreCommand(cmd);
         }
 
-        const totalMs = 1150;
+        const totalMs = 1350;
+        const bwMs = 260;
         const startTime = performance.now();
-        wifiScreen.classList.add("glitching-screen");
-        runGlitchCanvas(totalMs);
+
+        // Stage 1: Flash Black & White
+        wifiScreen.classList.add("glitch-bw-flash");
+        hapticTap();
+
+        // Stage 2: Switch to Interference
+        setTimeout(() => {
+          if (!wifiScreen.classList.contains("active")) return;
+          wifiScreen.classList.remove("glitch-bw-flash");
+          wifiScreen.classList.add("glitching-screen");
+          runGlitchCanvas(totalMs - bwMs);
+        }, bwMs);
 
         const nameEls = Array.from(wifiScreen.querySelectorAll(".wifi-name"));
         const originals = nameEls.map(el => el.textContent || "Wi-Fi");
 
+        // Stage 3: Each Wi-Fi row glitches and cascades into the prediction
         const scrambleInterval = setInterval(() => {
           hapticTap();
-          const progress = Math.min(1, (performance.now() - startTime) / totalMs);
+          const elapsed = performance.now() - startTime;
+          if (elapsed < bwMs) return;
+
+          const cascadeProgress = Math.min(1, (elapsed - bwMs) / (totalMs - bwMs));
           nameEls.forEach((el, idx) => {
-            if (Math.random() < 0.75) {
-              el.textContent = glitchMutateText(originals[idx], finalPrediction, progress);
-              el.classList.toggle("wifi-row-glitch", Math.random() < 0.7);
+            const rowStart = (idx / Math.max(1, nameEls.length)) * 0.45;
+            const rowEnd = rowStart + 0.52;
+            if (cascadeProgress >= rowEnd) {
+              el.textContent = `. ${getFormattedPrediction(idx)}`;
+              el.classList.remove("wifi-row-glitch");
+            } else if (cascadeProgress >= rowStart) {
+              const localProg = (cascadeProgress - rowStart) / (rowEnd - rowStart);
+              el.textContent = glitchMutateText(originals[idx], finalPrediction, localProg);
+              el.classList.add("wifi-row-glitch");
             }
           });
-        }, 75);
+        }, 65);
 
-        // Snap cleanly into the hacked prediction networks (prefixed with ". " and cycling custom chars)
+        // Finalize: Snap cleanly into the hacked prediction networks
         setTimeout(() => {
           clearInterval(scrambleInterval);
-          wifiScreen.classList.remove("glitching-screen");
+          wifiScreen.classList.remove("glitch-bw-flash", "glitching-screen");
           nameEls.forEach(el => el.classList.remove("wifi-row-glitch"));
           const count = chkFlood.checked ? 50 : 1;
           const hackedList = Array.from({ length: count }, (_, idx) => `. ${getFormattedPrediction(idx)}`);
@@ -1756,7 +1792,7 @@
 
     document.getElementById("btnBackToLock").addEventListener("click", () => {
       if (glitchPendingTimer) { clearTimeout(glitchPendingTimer); glitchPendingTimer = null; }
-      wifiScreen.classList.remove("active", "glitching-screen");
+      wifiScreen.classList.remove("active", "glitch-bw-flash", "glitching-screen");
       lockScreen.classList.add("open");
       digits = "";
       manualTyping = false;
