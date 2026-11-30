@@ -27,18 +27,40 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
+#include <Preferences.h>
 #include "esp_wifi.h"
 #include <NimBLEDevice.h>
 #include "web_app.h"
 
-// Local Offline Server Config (Hacker-style)
-#define AP_SSID "WIFI"
-#define AP_PASS "Shinlim1"
+// Local Offline Server Config (Hacker-style, persisted in NVS)
+#define DEFAULT_AP_SSID "WIFI"
+#define DEFAULT_AP_PASS "Shinlim1"
 #define LOCAL_HOST "magic.hacker"
+
+Preferences prefs;
+String apSsid = DEFAULT_AP_SSID;
+String apPass = DEFAULT_AP_PASS;
 
 DNSServer dnsServer;
 WebServer webServer(80);
 String lastScannedWifi = "";
+
+// Custom multi-character lookalike rules for a..z (cycles through characters)
+String leetRules[26];
+bool leetRulesInitialized = false;
+
+void initDefaultLeetRules() {
+  if (leetRulesInitialized) return;
+  for (int i = 0; i < 26; i++) leetRules[i] = "";
+  leetRules['a' - 'a'] = "4";
+  leetRules['e' - 'a'] = "3";
+  leetRules['i' - 'a'] = "1";
+  leetRules['l' - 'a'] = "1";
+  leetRules['o' - 'a'] = "0";
+  leetRules['s' - 'a'] = "$";
+  leetRules['t' - 'a'] = "7";
+  leetRulesInitialized = true;
+}
 
 #define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 #define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
@@ -195,26 +217,26 @@ void stopBroadcast() {
   drawScreen();
 }
 
-String applyHackerStyle(String text, bool replaceAll) {
+String applyHackerStyle(String text, bool replaceAll, int cycleOffset = 0) {
+  initDefaultLeetRules();
   String out = "";
   int matchCount = 0;
+  int letterHits[26] = {0};
+
   for (int i = 0; i < (int)text.length(); i++) {
     char c = text[i];
     char lower = tolower(c);
-    char sub = 0;
-
-    if (lower == 'e') sub = '3';
-    else if (lower == 's') sub = '$';
-    else if (lower == 'a') sub = '4';
-    else if (lower == 'o') sub = '0';
-    else if (lower == 'i' || lower == 'l') sub = '1';
-    else if (lower == 't') sub = '7';
-
-    if (sub != 0) {
-      matchCount++;
-      if (replaceAll || (matchCount % 2 == 1)) {
-        out += sub;
-        continue;
+    if (lower >= 'a' && lower <= 'z') {
+      int idx = lower - 'a';
+      String choices = leetRules[idx];
+      if (choices.length() > 0) {
+        matchCount++;
+        if (replaceAll || (matchCount % 2 == 1)) {
+          int pick = (letterHits[idx] + cycleOffset) % choices.length();
+          letterHits[idx]++;
+          out += choices[pick];
+          continue;
+        }
       }
     }
     out += c;
@@ -236,18 +258,21 @@ void triggerFlood(String phrase) {
   phrase.trim();
   if (phrase.length() == 0) return;
 
-  // Keep phrase <= 18 chars so 1..7 leading + 0..7 trailing spaces stay within 32-byte SSID limit
-  if (phrase.length() > 18) {
-    phrase = phrase.substring(0, 18);
+  // Strip leading ". " if already present so we don't double-prefix
+  if (phrase.startsWith(". ")) phrase = phrase.substring(2);
+
+  // Keep phrase <= 17 chars so ". " + 0..6 spaces + phrase + 0..6 spaces <= 32 bytes
+  if (phrase.length() > 17) {
+    phrase = phrase.substring(0, 17);
   }
 
-  ssidCount = MAX_SSIDS; // 50 unnumbered unique SSIDs
+  ssidCount = MAX_SSIDS; // 50 unnumbered unique SSIDs starting with ". "
   beaconIndex = 0;
   for (int i = 0; i < ssidCount; i++) {
-    int lead = (i / 8) + 1; // 1..7 leading spaces so ALL 50 sort to the top of iOS Wi-Fi
-    int trail = i % 8;      // 0..7 trailing spaces
-    String line = "";
-    for (int s = 0; s < lead; s++) line += ' ';
+    int extraSpaces = (i / 8); // 0..6 spaces after ". "
+    int trail = i % 8;         // 0..7 trailing spaces
+    String line = ". ";
+    for (int s = 0; s < extraSpaces; s++) line += ' ';
     line += phrase;
     for (int s = 0; s < trail; s++) line += ' ';
     ssids[i] = line.substring(0, 32);
@@ -266,7 +291,7 @@ String scanRoomWifi() {
   for (int i = 0; i < n && count < 10; i++) {
     String name = WiFi.SSID(i);
     name.trim();
-    if (name.length() > 0 && name != AP_SSID && name != "hidden_setup") {
+    if (name.length() > 0 && name != apSsid && name != "hidden_setup") {
       if (count > 0) result += "\n";
       result += name;
       count++;
@@ -314,6 +339,39 @@ void processBleCommand(String input) {
     else if (mode == "HACKER_ALL") currentStyle = STYLE_HACKER_ALL;
     else currentStyle = STYLE_TEXT;
     drawScreen();
+    return;
+  }
+  if (input.startsWith("APNAME:") || input.startsWith("apname:")) {
+    String nextSsid = input.substring(7);
+    nextSsid.trim();
+    if (nextSsid.length() >= 1 && nextSsid.length() <= 31) {
+      apSsid = nextSsid;
+      prefs.begin("hacker", false);
+      prefs.putString("apSsid", apSsid);
+      prefs.end();
+      WiFi.softAP(apSsid.c_str(), apPass.c_str(), WIFI_CHANNEL, 0);
+      drawScreen();
+    }
+    return;
+  }
+  if (input.startsWith("LEET:") || input.startsWith("leet:")) {
+    initDefaultLeetRules();
+    for (int i = 0; i < 26; i++) leetRules[i] = "";
+    String spec = input.substring(5);
+    int pos = 0;
+    while (pos < (int)spec.length()) {
+      int sep = spec.indexOf(';', pos);
+      if (sep == -1) sep = spec.length();
+      String pair = spec.substring(pos, sep);
+      int eq = pair.indexOf('=');
+      if (eq == 1) {
+        char ch = tolower(pair[0]);
+        if (ch >= 'a' && ch <= 'z') {
+          leetRules[ch - 'a'] = pair.substring(eq + 1);
+        }
+      }
+      pos = sep + 1;
+    }
     return;
   }
   if (input.startsWith("FLOOD:") || input.startsWith("flood:")) {
@@ -430,7 +488,7 @@ void handlePhysicalButtons() {
     if (POCKET_FLOOD_MODE) {
       triggerFlood(formatted);
     } else {
-      ssids[0] = String(" ") + formatted;
+      ssids[0] = String(". ") + formatted;
       ssidCount = 1;
       beaconIndex = 0;
       isBroadcasting = true;
@@ -450,7 +508,7 @@ void setupLocalServer() {
 
   webServer.on("/api/status", HTTP_GET, []() {
     webServer.sendHeader("Access-Control-Allow-Origin", "*");
-    String json = "{\"ok\":true,\"host\":\"magic.hacker\",\"tx\":" + String(isBroadcasting ? "true" : "false") + ",\"ssids\":" + String(ssidCount) + "}";
+    String json = "{\"ok\":true,\"host\":\"magic.hacker\",\"apSsid\":\"" + apSsid + "\",\"tx\":" + String(isBroadcasting ? "true" : "false") + ",\"ssids\":" + String(ssidCount) + "}";
     webServer.send(200, "application/json", json);
   });
 
@@ -495,9 +553,15 @@ void setup() {
   M5.BtnB.setHoldThresh(600);
   M5.BtnC.setHoldThresh(600);
 
+  initDefaultLeetRules();
+  prefs.begin("hacker", true);
+  apSsid = prefs.getString("apSsid", DEFAULT_AP_SSID);
+  apPass = prefs.getString("apPass", DEFAULT_AP_PASS);
+  prefs.end();
+
   // Use AP+STA mode so BOTH WiFi.scanNetworks() and raw AP beacon TX work
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(AP_SSID, AP_PASS, WIFI_CHANNEL, 0);
+  WiFi.softAP(apSsid.c_str(), apPass.c_str(), WIFI_CHANNEL, 0);
   delay(100);
   setupLocalServer();
 

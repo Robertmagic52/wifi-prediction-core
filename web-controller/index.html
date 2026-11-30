@@ -770,6 +770,11 @@
             <option value="BLE">Bluetooth (BLE)</option>
           </select>
         </div>
+        <div class="sheet-row">
+          <span>Device Wi-Fi Name</span>
+          <input type="text" id="apSsidInput" class="sheet-input" value="WIFI" placeholder="WIFI" maxlength="31" style="color:#fff;width:140px;">
+        </div>
+        <div class="sheet-row sheet-action" id="btnSaveApSsid">Save &amp; Restart Device Wi-Fi</div>
         <div class="sheet-row sheet-action" id="btnTestLocal">Test Local Server (magic.hacker)</div>
         <div class="sheet-row sheet-action" id="btnBleConnect">Connect M5Stack Core (BLE)</div>
         <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
@@ -842,6 +847,16 @@
         </div>
       </div>
 
+      <div class="sheet-header">Custom Special Characters (Multiple = Cycles)</div>
+      <div class="sheet-group" id="customLeetList"></div>
+      <div class="sheet-group">
+        <div class="sheet-row">
+          <input type="text" id="newLeetChar" class="sheet-input left" placeholder="Letter (e.g. c)" maxlength="1" style="width:90px;">
+          <input type="text" id="newLeetSubs" class="sheet-input" placeholder="Chars (e.g. (,¢,<)" style="color:#fff;width:160px;">
+        </div>
+        <div class="sheet-row sheet-action" id="btnAddLeet">+ Add / Update Letter</div>
+      </div>
+
       <div class="sheet-header">API Peeks (Hold bottom-right corner on Lockscreen)</div>
       <div class="sheet-group" id="settingsApiList"></div>
 
@@ -906,11 +921,15 @@
       Y: "Yellow", Z: "Zebra"
     };
 
+    const DEFAULT_LEET_MAP = { a: "4", e: "3", i: "1", l: "1", o: "0", s: "$", t: "7" };
+
     let customSuits = Object.assign({}, DEFAULT_SUITS, JSON.parse(localStorage.getItem("magic_custom_suits") || "{}"));
     let customRanks = Object.assign({}, DEFAULT_RANKS, JSON.parse(localStorage.getItem("magic_custom_ranks") || "{}"));
     let moabtWords = Object.assign({}, DEFAULT_MOABT_WORDS, JSON.parse(localStorage.getItem("magic_moabt_words") || "{}"));
+    let customLeetMap = Object.assign({}, DEFAULT_LEET_MAP, JSON.parse(localStorage.getItem("magic_custom_leet") || "{}"));
     let cardConnector = localStorage.getItem("magic_card_connector") ?? " of ";
     let jokerText = localStorage.getItem("magic_joker_text") || "Joker";
+    let apSsid = localStorage.getItem("magic_ap_ssid") || "WIFI";
     let moabtMode = localStorage.getItem("magic_moabt_mode") === "1";
     let connMode = localStorage.getItem("magic_conn_mode") || "AUTO";
 
@@ -943,11 +962,13 @@
     const connModeSelect = document.getElementById("connModeSelect");
     const jokerTextInput = document.getElementById("jokerTextInput");
     const cardConnectorInput = document.getElementById("cardConnectorInput");
+    const apSsidInput = document.getElementById("apSsidInput");
 
     chkMoabt.checked = moabtMode;
     connModeSelect.value = connMode;
     jokerTextInput.value = jokerText;
     cardConnectorInput.value = cardConnector;
+    apSsidInput.value = apSsid;
 
     const cloudSyncStatus = document.getElementById("cloudSyncStatus");
 
@@ -959,11 +980,13 @@
         flood: chkFlood.checked,
         moabtMode,
         connMode,
+        apSsid,
         jokerText,
         cardConnector,
         customSuits,
         customRanks,
         moabtWords,
+        customLeetMap,
         savedApis,
         wallpaper: localStorage.getItem("magic_lock_wallpaper") || ""
       };
@@ -1015,6 +1038,16 @@
         moabtWords = Object.assign({}, DEFAULT_MOABT_WORDS, s.moabtWords);
         localStorage.setItem("magic_moabt_words", JSON.stringify(moabtWords));
         renderMoabtSettings();
+      }
+      if (s.customLeetMap && typeof s.customLeetMap === "object") {
+        customLeetMap = Object.assign({}, DEFAULT_LEET_MAP, s.customLeetMap);
+        localStorage.setItem("magic_custom_leet", JSON.stringify(customLeetMap));
+        renderCustomLeetSettings();
+      }
+      if (typeof s.apSsid === "string" && s.apSsid) {
+        apSsid = s.apSsid;
+        apSsidInput.value = apSsid;
+        localStorage.setItem("magic_ap_ssid", apSsid);
       }
       if (Array.isArray(s.savedApis)) {
         savedApis = s.savedApis;
@@ -1117,21 +1150,34 @@
     }
 
     // ================= DISPLAY FORMATTING =================
-    function applyHackerLook(text, level) {
+    function parseLeetChoices(raw) {
+      if (!raw) return [];
+      const s = String(raw);
+      return s.includes(",")
+        ? s.split(",").map(x => x.trim()).filter(Boolean)
+        : [...s].filter(x => x !== " ");
+    }
+
+    function applyHackerLook(text, level, cycleOffset = 0) {
       if (level === "NONE") return text;
-      const map = { e: "3", s: "$", a: "4", o: "0", i: "1", l: "1", t: "7" };
       let count = 0;
+      const letterHits = {};
       return [...text].map(ch => {
-        const sub = map[ch.toLowerCase()];
-        if (sub) {
+        const lower = ch.toLowerCase();
+        const choices = parseLeetChoices(customLeetMap[lower]);
+        if (choices.length > 0) {
           count++;
-          if (level === "ALL" || count % 2 === 1) return sub;
+          if (level === "ALL" || count % 2 === 1) {
+            const hit = letterHits[lower] || 0;
+            letterHits[lower] = hit + 1;
+            return choices[(hit + cycleOffset) % choices.length];
+          }
         }
         return ch;
       }).join("");
     }
 
-    function getFormattedPrediction() {
+    function getFormattedPrediction(cycleOffset = 0) {
       const { text, suitKey, rankCode } = pendingRaw;
       if (!text) return "";
       if (suitKey && rankCode && styleSelect.value === "EMOJI") {
@@ -1139,7 +1185,7 @@
       }
       if (styleSelect.value === "HACKER" || leetSelect.value !== "NONE") {
         const level = (styleSelect.value === "HACKER" && leetSelect.value === "NONE") ? "SOME" : leetSelect.value;
-        return applyHackerLook(text, level);
+        return applyHackerLook(text, level, cycleOffset);
       }
       return text;
     }
@@ -1626,11 +1672,11 @@
         if (!wifiScreen.classList.contains("active")) return;
         isGlitched = true;
 
-        const finalPrediction = getFormattedPrediction();
+        const finalPrediction = getFormattedPrediction(0);
 
         // Tell M5Stack Core (via Local Wi-Fi or BLE) to broadcast all 50 SSIDs right as glitch starts
         if (finalPrediction) {
-          const cmd = chkFlood.checked ? `FLOOD:${finalPrediction}` : ` ${finalPrediction}`;
+          const cmd = chkFlood.checked ? `FLOOD:${finalPrediction}` : `. ${finalPrediction}`;
           sendCoreCommand(cmd);
         }
 
@@ -1653,15 +1699,16 @@
           });
         }, 75);
 
-        // Snap cleanly into the hacked prediction networks
+        // Snap cleanly into the hacked prediction networks (prefixed with ". " and cycling custom chars)
         setTimeout(() => {
           clearInterval(scrambleInterval);
           wifiScreen.classList.remove("glitching-screen");
           nameEls.forEach(el => el.classList.remove("wifi-row-glitch"));
           const count = chkFlood.checked ? 50 : 1;
-          const hackedList = Array.from({ length: count }, () => finalPrediction);
-          document.getElementById("connectedWifiName").textContent = finalPrediction;
-          renderWifiRows(finalPrediction, hackedList);
+          const hackedList = Array.from({ length: count }, (_, idx) => `. ${getFormattedPrediction(idx)}`);
+          const topName = `. ${finalPrediction}`;
+          document.getElementById("connectedWifiName").textContent = topName;
+          renderWifiRows(topName, hackedList);
           try {
             if (window.AuraKit && AuraKit.haptics && typeof AuraKit.haptics.impact === "function") {
               AuraKit.haptics.impact("heavy");
@@ -2005,6 +2052,79 @@
       }
     });
 
+    function syncLeetToCore() {
+      const pairs = Object.keys(customLeetMap)
+        .filter(k => /^[a-z]$/.test(k) && parseLeetChoices(customLeetMap[k]).length > 0)
+        .map(k => `${k}=${parseLeetChoices(customLeetMap[k]).join("")}`);
+      sendCoreCommand(`LEET:${pairs.join(";")}`);
+    }
+
+    function renderCustomLeetSettings() {
+      const el = document.getElementById("customLeetList");
+      if (!el) return;
+      el.innerHTML = "";
+      Object.keys(customLeetMap).sort().forEach(letter => {
+        const row = document.createElement("div");
+        row.className = "sheet-row";
+        row.innerHTML = `<span><strong>${letter.toUpperCase()}</strong></span>`;
+        const right = document.createElement("div");
+        right.style.cssText = "display:flex;align-items:center;gap:10px;";
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "sheet-input";
+        inp.style.color = "#fff";
+        inp.style.width = "140px";
+        inp.value = customLeetMap[letter] || "";
+        inp.placeholder = "e.g. 4,@";
+        inp.addEventListener("change", () => {
+          const v = inp.value.trim();
+          if (v) customLeetMap[letter] = v;
+          else delete customLeetMap[letter];
+          localStorage.setItem("magic_custom_leet", JSON.stringify(customLeetMap));
+          saveSettingsToCloud();
+          syncLeetToCore();
+          renderCustomLeetSettings();
+        });
+        const del = document.createElement("span");
+        del.textContent = "Remove";
+        del.style.cssText = "color:#ff453a;font-size:14px;cursor:pointer;";
+        del.onclick = () => {
+          delete customLeetMap[letter];
+          localStorage.setItem("magic_custom_leet", JSON.stringify(customLeetMap));
+          saveSettingsToCloud();
+          syncLeetToCore();
+          renderCustomLeetSettings();
+        };
+        right.appendChild(inp);
+        right.appendChild(del);
+        row.appendChild(right);
+        el.appendChild(row);
+      });
+    }
+
+    document.getElementById("btnAddLeet").addEventListener("click", () => {
+      const ch = (document.getElementById("newLeetChar").value || "").trim().toLowerCase();
+      const subs = (document.getElementById("newLeetSubs").value || "").trim();
+      if (!/^[a-z]$/.test(ch) || !subs) return;
+      customLeetMap[ch] = subs;
+      localStorage.setItem("magic_custom_leet", JSON.stringify(customLeetMap));
+      document.getElementById("newLeetChar").value = "";
+      document.getElementById("newLeetSubs").value = "";
+      renderCustomLeetSettings();
+      saveSettingsToCloud();
+      syncLeetToCore();
+    });
+
+    document.getElementById("btnSaveApSsid").addEventListener("click", async () => {
+      const next = (apSsidInput.value || "").trim();
+      if (!next || next.length > 31) return alert("Wi-Fi name must be 1–31 characters.");
+      apSsid = next;
+      localStorage.setItem("magic_ap_ssid", apSsid);
+      saveSettingsToCloud();
+      const ok = await sendCoreCommand(`APNAME:${apSsid}`);
+      alert(ok ? `Device Wi-Fi updated to "${apSsid}". Reconnect to "${apSsid}" in iOS Settings.` : "Saved locally! Connect to the M5Stack Core to push the new Wi-Fi name.");
+    });
+
     document.getElementById("btnScanRoom").addEventListener("click", async () => {
       const ok = await scanCoreWifi();
       if (!ok) alert("Connect to WIFI (magic.hacker) or pair via BLE first!");
@@ -2012,6 +2132,7 @@
 
     renderMoabtSettings();
     renderCustomCardSettings();
+    renderCustomLeetSettings();
     buildKeypad();
     loadSettingsFromCloud();
     refreshAllApis();
