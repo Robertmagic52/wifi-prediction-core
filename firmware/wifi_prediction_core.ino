@@ -38,10 +38,10 @@
 
 NimBLECharacteristic* pNotifyChar = nullptr;
 
-#define MAX_SSIDS 20
+#define MAX_SSIDS 50
 #define WIFI_CHANNEL 6
 #define BROADCAST_DURATION_MS 120000 // 2 minutes auto-shutoff
-#define POCKET_FLOOD_MODE     true   // true = pocket buttons fill screen (18x); false = single line
+#define POCKET_FLOOD_MODE     true   // true = pocket buttons fill screen (50x); false = single line
 
 // Display styles for predictions
 enum DisplayStyle {
@@ -223,10 +223,10 @@ String formatCardPrediction(int val, int suit) {
 void triggerFlood(String phrase) {
   phrase.trim();
   if (phrase.length() == 0) return;
-  ssidCount = 18;
+  ssidCount = MAX_SSIDS; // 50 unnumbered unique SSIDs
   for (int i = 0; i < ssidCount; i++) {
-    int lead = i / 5;   // 0..3 leading spaces
-    int trail = i % 5;  // 0..4 trailing spaces
+    int lead = i / 8;   // 0..6 leading spaces
+    int trail = i % 8;  // 0..7 trailing spaces
     String line = "";
     for (int s = 0; s < lead; s++) line += ' ';
     line += phrase;
@@ -460,7 +460,7 @@ void loop() {
     } else {
       for (int i = 0; i < ssidCount; i++) {
         sendBeacon(ssids[i], i);
-        delay(5);
+        delay(2);
       }
       // Refresh countdown on screen once per second
       if (millis() - lastScreenRefresh > 1000) {
