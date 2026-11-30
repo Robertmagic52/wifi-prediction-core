@@ -506,6 +506,10 @@ void setupLocalServer() {
     webServer.send_P(200, "text/html", (const char*)WEB_APP_GZ, WEB_APP_GZ_LEN);
   });
 
+  webServer.on("/aurakit.js", HTTP_GET, []() {
+    webServer.send(200, "application/javascript", "// offline local mode");
+  });
+
   webServer.on("/api/status", HTTP_GET, []() {
     webServer.sendHeader("Access-Control-Allow-Origin", "*");
     String json = "{\"ok\":true,\"host\":\"magic.hacker\",\"apSsid\":\"" + apSsid + "\",\"tx\":" + String(isBroadcasting ? "true" : "false") + ",\"ssids\":" + String(ssidCount) + "}";

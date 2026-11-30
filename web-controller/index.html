@@ -1071,6 +1071,10 @@
     }
 
     async function loadSettingsFromCloud() {
+      if (isLocalServerHost()) {
+        cloudSyncStatus.textContent = "Offline (Local Mode)";
+        return;
+      }
       try {
         const res = await fetch("/api/settings", { cache: "no-store" });
         const data = await res.json();
@@ -1088,6 +1092,7 @@
     }
 
     async function saveSettingsToCloud() {
+      if (isLocalServerHost()) return;
       try {
         const res = await fetch("/api/settings", {
           method: "POST",
