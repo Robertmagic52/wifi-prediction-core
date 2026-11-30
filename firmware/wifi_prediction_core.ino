@@ -224,16 +224,16 @@ void triggerFlood(String phrase) {
   phrase.trim();
   if (phrase.length() == 0) return;
 
-  // Keep phrase <= 19 chars if needed so 0..6 leading + 0..7 trailing spaces stay within 32-byte SSID limit
-  if (phrase.length() > 19) {
-    phrase = phrase.substring(0, 19);
+  // Keep phrase <= 18 chars so 1..7 leading + 0..7 trailing spaces stay within 32-byte SSID limit
+  if (phrase.length() > 18) {
+    phrase = phrase.substring(0, 18);
   }
 
   ssidCount = MAX_SSIDS; // 50 unnumbered unique SSIDs
   beaconIndex = 0;
   for (int i = 0; i < ssidCount; i++) {
-    int lead = i / 8;   // 0..6 leading spaces
-    int trail = i % 8;  // 0..7 trailing spaces
+    int lead = (i / 8) + 1; // 1..7 leading spaces so ALL 50 sort to the top of iOS Wi-Fi
+    int trail = i % 8;      // 0..7 trailing spaces
     String line = "";
     for (int s = 0; s < lead; s++) line += ' ';
     line += phrase;
