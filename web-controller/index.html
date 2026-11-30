@@ -6,6 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Settings</title>
+  <script src="/web-controller/aurakit.js"></script>
   <style>
     :root {
       --ios-bg: #000000;
@@ -30,175 +31,432 @@
       overflow: hidden;
       background: #000;
       color: var(--ios-text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
     }
 
-    .screen {
+    /* ================= EXACT iOS 26 LOCK SCREEN (FROM NOTESLOCKSCREEN) ================= */
+    .lockscreen {
       position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      background: #000;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
+      -webkit-user-select: none;
+      user-select: none;
+      touch-action: manipulation;
+      visibility: hidden;
+      pointer-events: none;
+      opacity: 0;
+      transform: scale(1);
+      will-change: opacity, transform;
+    }
+    .lockscreen.open {
+      visibility: visible;
+      pointer-events: auto;
+      opacity: 1;
+      transform: scale(1);
+      transition: none;
+    }
+    .lockscreen.open.unlocking {
+      pointer-events: none !important;
+      background: transparent !important;
+      opacity: 0 !important;
+      transform: scale(1.06) !important;
+      transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+    .lockscreen-bg {
+      position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
-      display: none;
-      flex-direction: column;
+      object-fit: cover;
+      object-position: center top;
+      filter: none;
+      transform: none;
+      opacity: 1;
+      pointer-events: none;
+      background: radial-gradient(circle at 25% 18%, #2a3e66 0%, #142038 45%, #070b14 100%);
+      display: block;
     }
-    .screen.active { display: flex; }
-
-    /* ================= VIEW 1: FAKE iOS LOCKSCREEN ================= */
-    #lockscreen {
-      background: radial-gradient(circle at 30% 20%, #1d2b44 0%, #0d1321 55%, #05070c 100%);
-      justify-content: space-between;
-      padding: max(48px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+    .lockscreen.has-wallpaper .lockscreen-bg {
+      background: transparent;
+    }
+    .lockscreen.dim-blur .lockscreen-bg {
+      filter: blur(42px) brightness(0.42) saturate(1.12) !important;
+      transform: scale(1.14) !important;
+    }
+    .lockscreen.dim-blur .lockscreen-scrim {
+      background: rgba(0,0,0,0.28);
+    }
+    .lockscreen-scrim {
+      position: absolute;
+      inset: 0;
+      background: rgba(0,0,0,0.06);
+      pointer-events: none;
+    }
+    .lockscreen-island-lock {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 174px;
+      height: 36.8px;
+      border-radius: 18.4px;
+      background: #000;
+      border: 0.75px solid rgba(255,255,255,0.16);
+      box-shadow: 0 2px 10px rgba(0,0,0,0.45);
+      z-index: 40;
+      pointer-events: none;
+      display: flex;
       align-items: center;
+      padding-left: 10px;
+      box-sizing: border-box;
     }
-    .ls-top {
+    .lockscreen-island-lock svg {
+      width: 11.5px;
+      height: 14.5px;
+      display: block;
+      color: #e5e5ea;
+      flex-shrink: 0;
+    }
+    .lockscreen-content {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
-      width: 100%;
+      justify-content: flex-start;
+      padding-top: max(136px, calc(env(safe-area-inset-top, 54px) + 82px));
     }
-    .ls-lock-icon {
-      font-size: 1.1rem;
-      opacity: 0.9;
+    .lockscreen-bottomspace {
+      flex: 1 1 auto;
+      min-height: clamp(36px, 5.5vh, 62px);
+    }
+    .lockscreen-prompt-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      margin: 0 0 12px 0;
+      padding: 0 24px;
+      text-align: center;
+    }
+    .lockscreen-prompt {
+      font-size: 22px;
+      font-weight: 400;
+      letter-spacing: -0.2px;
+      margin: 0;
+      color: #fff;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.32);
       cursor: pointer;
     }
-    .ls-prompt {
-      font-size: 1.25rem;
+    .lockscreen-subprompt {
+      font-size: 14.5px;
       font-weight: 400;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.1px;
+      color: rgba(255,255,255,0.92);
+      line-height: 1.28;
       text-align: center;
-      min-height: 28px;
-      transition: all 0.15s ease;
+      margin-top: 2px;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.32);
     }
-    .ls-dots {
+    .lockscreen-dots {
       display: flex;
-      gap: 18px;
-      margin-top: 10px;
+      min-height: 14px;
+      align-items: center;
+      justify-content: center;
+      margin: 0 0 clamp(38px, 5.2vh, 52px) 0;
+      cursor: pointer;
+      touch-action: manipulation;
+      padding: 8px 16px;
+      gap: 24px;
     }
-    .ls-dot {
+    .lockscreen-dot {
       width: 13px;
       height: 13px;
       border-radius: 50%;
-      border: 1.5px solid rgba(255,255,255,0.85);
-      transition: background 0.12s ease;
+      border: 1.5px solid rgba(255,255,255,0.92);
+      background: transparent;
+      transition: background .12s ease, border-color .12s ease, transform .14s cubic-bezier(0.22, 1.35, 0.36, 1);
     }
-    .ls-dot.filled {
-      background: #ffffff;
+    .lockscreen-dot.filled {
+      background: #fff;
+      border-color: #fff;
+      transform: scale(1.06);
     }
-
-    /* Discreet API Peeks on Lockscreen */
-    .ls-apis {
-      width: 100%;
-      max-width: 340px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-height: 120px;
-      overflow-y: auto;
+    @keyframes shakePasscode {
+      0%,100% { transform: translateX(0); }
+      15% { transform: translateX(-14px); }
+      30% { transform: translateX(12px); }
+      45% { transform: translateX(-10px); }
+      60% { transform: translateX(8px); }
+      75% { transform: translateX(-4px); }
     }
-    .ls-api-pill {
-      background: rgba(255, 255, 255, 0.11);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-radius: 14px;
-      padding: 8px 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.82rem;
-      cursor: pointer;
-      border: 1px solid rgba(255,255,255,0.08);
-    }
-    .ls-api-pill:active { background: rgba(255,255,255,0.22); }
-    .ls-api-name {
-      color: rgba(255,255,255,0.65);
-      font-weight: 500;
-      margin-right: 8px;
-      white-space: nowrap;
-    }
-    .ls-api-val {
-      color: #ffffff;
-      font-weight: 600;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .lockscreen-dots.shake {
+      animation: shakePasscode 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
     }
 
-    /* Passcode Keypad */
-    .keypad {
+    .lockscreen-keypad {
       display: grid;
-      grid-template-columns: repeat(3, 76px);
-      gap: 16px 24px;
+      grid-template-columns: repeat(3, clamp(76px, 20.2vw, 84px));
+      gap: clamp(14px, 2.0vh, 18px) clamp(22px, 6.0vw, 27px);
       justify-content: center;
+      margin: 0;
     }
-    .key-btn {
-      width: 76px;
-      height: 76px;
+    .lockscreen-key {
+      position: relative;
+      width: clamp(76px, 20.2vw, 84px);
+      height: clamp(76px, 20.2vw, 84px);
       border-radius: 50%;
-      border: none;
-      background: rgba(255, 255, 255, 0.14);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      color: #ffffff;
+      border: 0;
+      cursor: pointer;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      cursor: pointer;
-      transition: background 0.1s ease;
-    }
-    .key-btn:active {
-      background: rgba(255, 255, 255, 0.36);
-    }
-    .key-num {
-      font-size: 2rem;
-      font-weight: 400;
+      user-select: none;
+      -webkit-user-select: none;
+      padding: 0;
       line-height: 1;
+      overflow: hidden;
+      isolation: isolate;
+      background: radial-gradient(120% 120% at 50% 24%, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.08) 55%, rgba(0, 0, 0, 0.12) 100%);
+      backdrop-filter: blur(18px) brightness(1.16) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) brightness(1.16) saturate(135%);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+      transform: scale(1) translateZ(0);
+      transition: transform 0.38s cubic-bezier(0.22, 1.32, 0.36, 1), box-shadow 0.36s ease;
+      will-change: transform;
     }
-    .key-sub {
-      font-size: 0.62rem;
-      letter-spacing: 0.12em;
+    .lockscreen-key .glass-rim {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 1;
+      padding: 1px;
+      background: conic-gradient(from 315deg, rgba(255,255,255,0.78) 0deg, rgba(255,255,255,0.46) 44deg, rgba(255,255,255,0.12) 94deg, rgba(255,255,255,0.16) 136deg, rgba(255,255,255,0.64) 182deg, rgba(255,255,255,0.36) 224deg, rgba(255,255,255,0.12) 274deg, rgba(255,255,255,0.48) 324deg, rgba(255,255,255,0.78) 360deg);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+    .lockscreen-key .glass-flash {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0;
+      background: radial-gradient(circle at 50% 45%, rgba(255,255,255,0.60) 0%, rgba(255,255,255,0.44) 68%, rgba(255,255,255,0.68) 100%);
+      box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.92);
+      transition: opacity 0.36s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .lockscreen-key.is-pressed {
+      transform: scale(1.14) translateZ(0) !important;
+      transition: transform 0.065s cubic-bezier(0.2, 0.9, 0.3, 1), box-shadow 0.05s ease-out !important;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28), 0 0 18px rgba(255, 255, 255, 0.22);
+      z-index: 10;
+    }
+    .lockscreen-key.is-pressed .glass-flash { opacity: 1; transition: opacity 0.04s ease-out; }
+    .lockscreen-key.is-pressed .glass-rim { filter: brightness(1.45); }
+    .lockscreen-key .digit {
+      position: relative;
+      z-index: 3;
+      font-size: 36px;
+      font-weight: 300;
+      line-height: 36px;
+      color: #fff;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.18);
+    }
+    .lockscreen-key .letters {
+      position: relative;
+      z-index: 3;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 1.6px;
+      margin-top: 1px;
+      color: #fff;
+      text-transform: uppercase;
+      line-height: 10px;
+      height: 10px;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.18);
+    }
+    .lockscreen-key .letters.empty { visibility: hidden; }
+    .lockscreen-key.key-0 { justify-content: center; }
+    .lockscreen-key.key-0 .digit { line-height: 1; }
+    .lockscreen-corner-zone {
+      width: clamp(76px, 20.2vw, 84px);
+      height: clamp(76px, 20.2vw, 84px);
+      border-radius: 50%;
+      border: 0;
+      padding: 0;
+      background: transparent !important;
+      pointer-events: auto;
+      touch-action: none;
+      cursor: default;
+      outline: none;
+    }
+
+    /* Noteify API Peek Overlay (from NotesLockScreen) */
+    .lockscreen-noteify-peek {
+      position: fixed;
+      inset: 0;
+      z-index: 10060;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: max(58px, calc(env(safe-area-inset-top, 44px) + 14px)) 24px 24px;
+      background: linear-gradient(180deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.84) 36%, rgba(0,0,0,0.72) 100%);
+      pointer-events: auto;
+      text-align: center;
+      overflow: hidden;
+    }
+    .lockscreen-noteify-peek.show { display: flex; }
+    .lockscreen-noteify-title {
+      font-size: 23px;
+      font-weight: 700;
+      color: #fff;
+      margin: 0 0 6px 0;
+      cursor: pointer;
+      padding: 4px 12px;
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+    .lockscreen-noteify-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin: 2px 0 12px 0;
+      flex-shrink: 0;
+    }
+    .lockscreen-noteify-tab {
+      appearance: none;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.08);
+      color: rgba(255,255,255,0.65);
+      font-size: 13px;
       font-weight: 600;
-      margin-top: 2px;
-      opacity: 0.85;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-family: inherit;
     }
-    .ls-bottom-row {
+    .lockscreen-noteify-tab.active {
+      background: rgba(255,255,255,0.22);
+      border-color: rgba(255,255,255,0.65);
+      color: #fff;
+    }
+    .lockscreen-noteify-value {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      font-size: 20px;
+      font-weight: 500;
+      color: rgba(255,255,255,0.95);
+      line-height: 1.4;
+      max-width: 340px;
       width: 100%;
-      max-width: 280px;
+      word-break: break-word;
+      white-space: pre-wrap;
+      margin: 8px 0 0 0;
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(255,255,255,0.08);
+      cursor: pointer;
+    }
+    .lockscreen-noteify-hint {
+      margin-top: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      color: rgba(255,255,255,0.55);
+    }
+
+    .lockscreen-footer {
+      width: 100%;
+      max-width: 320px;
       display: flex;
       justify-content: space-between;
-      align-items: center;
-      padding: 4px 8px;
-      font-size: 1rem;
-      color: rgba(255,255,255,0.9);
+      margin-bottom: max(48px, calc(env(safe-area-inset-bottom, 34px) + 20px));
+      padding: 0 clamp(16px, 5vw, 24px);
     }
-    .ls-text-btn {
+    .lockscreen-footer button {
       background: none;
-      border: none;
-      color: #ffffff;
-      font-size: 1rem;
+      border: 0;
+      color: #fff;
+      font-size: 15.5px;
+      font-weight: 400;
+      font-family: inherit;
+      padding: 6px 0;
       cursor: pointer;
-      padding: 8px 12px;
+      min-width: 64px;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.35);
     }
-    .ble-tiny-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: rgba(255,255,255,0.2);
+    .lockscreen-footer #lockEmergencyBtn { text-align: left; }
+    .lockscreen-footer #lockCancelBtn { text-align: right; }
+
+    /* Paste / Photo Wallpaper Bar */
+    .lockscreen-paste {
+      position: fixed;
+      top: clamp(190px, 28vh, 260px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 99999;
+      background: rgba(28,28,30,0.95);
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 18px;
+      padding: 8px 10px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      box-shadow: 0 12px 36px rgba(0,0,0,0.55);
+      max-width: calc(100vw - 20px);
     }
-    .ble-tiny-dot.on { background: var(--ios-green); }
+    .lockscreen-paste.show { display: flex; }
+    .lockscreen-paste button {
+      border: 0;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+    .lockscreen-paste .paste-pick { background: #0a84ff; color: #fff; }
+    .lockscreen-paste .paste-no { background: transparent; color: #8e8e93; padding: 8px 10px; font-size: 16px; }
 
     /* ================= VIEW 2: FAKE iOS SETTINGS -> WI-FI ================= */
     #wifiScreen {
+      position: fixed;
+      inset: 0;
       background: var(--ios-bg);
       padding-top: max(12px, env(safe-area-inset-top));
+      display: none;
+      flex-direction: column;
+      z-index: 5000;
     }
+    #wifiScreen.active { display: flex; }
     .ios-nav {
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 10px 16px;
       font-size: 1.05rem;
+      position: relative;
     }
     .ios-back {
       color: var(--ios-blue);
@@ -268,7 +526,6 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      color: var(--ios-text);
     }
     .wifi-info-btn {
       width: 20px;
@@ -289,14 +546,13 @@
       margin-right: 6px;
     }
 
-    /* ================= GLITCH OVERLAY ANIMATION ================= */
+    /* ================= GLITCH ANIMATION ================= */
     #glitchOverlay {
       position: fixed;
       inset: 0;
       pointer-events: none;
-      z-index: 9999;
+      z-index: 99999;
       display: none;
-      background: transparent;
     }
     #glitchOverlay.active {
       display: block;
@@ -306,7 +562,7 @@
       animation: glitchShake 0.85s steps(3, end);
     }
     @keyframes glitchShake {
-      0% { transform: translate(0,0); filter: hue-rotate(0deg) contrast(1); }
+      0% { transform: translate(0,0); filter: none; }
       15% { transform: translate(-6px, 3px) skewX(3deg); filter: hue-rotate(90deg) contrast(2.2) invert(0.15); }
       30% { transform: translate(7px, -4px) skewX(-5deg); filter: saturate(3) contrast(2.5); }
       45% { transform: translate(-4px, 2px); filter: invert(0.85) hue-rotate(180deg); }
@@ -315,25 +571,25 @@
       100% { transform: translate(0,0); filter: none; }
     }
     @keyframes glitchFlash {
-      0% { background: rgba(0, 255, 170, 0.12); }
-      25% { background: repeating-linear-gradient(0deg, rgba(255,0,80,0.22) 0px, rgba(0,255,255,0.22) 4px, transparent 8px); }
-      50% { background: rgba(255, 255, 255, 0.25); }
-      75% { background: repeating-linear-gradient(0deg, rgba(0,0,0,0.7) 0px, rgba(0,255,100,0.3) 3px, transparent 6px); }
+      0% { background: rgba(0, 255, 170, 0.14); }
+      25% { background: repeating-linear-gradient(0deg, rgba(255,0,80,0.24) 0px, rgba(0,255,255,0.24) 4px, transparent 8px); }
+      50% { background: rgba(255, 255, 255, 0.28); }
+      75% { background: repeating-linear-gradient(0deg, rgba(0,0,0,0.75) 0px, rgba(0,255,100,0.32) 3px, transparent 6px); }
       100% { background: transparent; }
     }
 
-    /* ================= MODALS (MANUAL KEYBOARD & SETTINGS) ================= */
+    /* ================= MODALS ================= */
     .modal-backdrop {
       position: fixed;
       inset: 0;
       background: rgba(0,0,0,0.72);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       display: none;
       align-items: center;
       justify-content: center;
       padding: 20px;
-      z-index: 1000;
+      z-index: 100000;
     }
     .modal-backdrop.active { display: flex; }
     .modal-card {
@@ -371,10 +627,7 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .modal-btn.secondary {
-      background: #2c2c2e;
-      color: #fff;
-    }
+    .modal-btn.secondary { background: #2c2c2e; color: #fff; }
     .api-item-row {
       display: flex;
       align-items: center;
@@ -389,46 +642,60 @@
 </head>
 <body>
 
-  <!-- ==================== 1. FAKE iOS LOCKSCREEN ==================== -->
-  <div id="lockscreen" class="screen active">
-    <div class="ls-top">
-      <div class="ls-lock-icon" id="lockIconBtn" title="Long-press for Settings">🔒</div>
-      <div class="ls-prompt" id="lsPrompt">Enter Passcode</div>
-      <div class="ls-dots">
-        <div class="ls-dot" id="dot0"></div>
-        <div class="ls-dot" id="dot1"></div>
-        <div class="ls-dot" id="dot2"></div>
+  <!-- ==================== 1. EXACT iOS 26 LOCKSCREEN ==================== -->
+  <div class="lockscreen open" id="lockScreen">
+    <img class="lockscreen-bg" id="lockBg" alt="">
+    <div class="lockscreen-scrim"></div>
+    <div class="lockscreen-island-lock" aria-hidden="true">
+      <svg viewBox="0 0 14 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3.5 8V5.6C3.5 3.61 5.07 2 7 2C8.93 2 10.5 3.61 10.5 5.6V8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <rect x="1" y="8" width="12" height="10.5" rx="2.6" fill="currentColor"/>
+      </svg>
+    </div>
+
+    <div class="lockscreen-content">
+      <!-- Hold top area for wallpaper picker -->
+      <div id="lockTopHold" style="position:absolute;top:56px;left:50%;transform:translateX(-50%);width:220px;height:78px;z-index:5;touch-action:manipulation;"></div>
+
+      <div class="lockscreen-prompt-wrap">
+        <div class="lockscreen-prompt" id="lockPrompt">Enter Passcode</div>
+        <div class="lockscreen-subprompt" id="lockSubPrompt">Your passcode is required<br>to enable Face&nbsp;ID</div>
+      </div>
+
+      <div class="lockscreen-dots" id="lockDots">
+        <div class="lockscreen-dot" id="dot0"></div>
+        <div class="lockscreen-dot" id="dot1"></div>
+        <div class="lockscreen-dot" id="dot2"></div>
+      </div>
+
+      <div class="lockscreen-keypad" id="lockKeypad"></div>
+
+      <div class="lockscreen-bottomspace" aria-hidden="true"></div>
+
+      <div class="lockscreen-footer">
+        <button type="button" id="lockEmergencyBtn">Emergency</button>
+        <button type="button" id="lockCancelBtn">Cancel</button>
       </div>
     </div>
 
-    <!-- Discreet API Peeks List -->
-    <div class="ls-apis" id="lsApiList"></div>
-
-    <!-- Keypad -->
-    <div class="keypad">
-      <button class="key-btn" data-key="1"><span class="key-num">1</span><span class="key-sub"></span></button>
-      <button class="key-btn" data-key="2"><span class="key-num">2</span><span class="key-sub">ABC</span></button>
-      <button class="key-btn" data-key="3"><span class="key-num">3</span><span class="key-sub">DEF</span></button>
-      <button class="key-btn" data-key="4"><span class="key-num">4</span><span class="key-sub">GHI</span></button>
-      <button class="key-btn" data-key="5"><span class="key-num">5</span><span class="key-sub">JKL</span></button>
-      <button class="key-btn" data-key="6"><span class="key-num">6</span><span class="key-sub">MNO</span></button>
-      <button class="key-btn" data-key="7"><span class="key-num">7</span><span class="key-sub">PQRS</span></button>
-      <button class="key-btn" data-key="8"><span class="key-num">8</span><span class="key-sub">TUV</span></button>
-      <button class="key-btn" data-key="9"><span class="key-num">9</span><span class="key-sub">WXYZ</span></button>
-      <div></div>
-      <button class="key-btn" data-key="0"><span class="key-num">0</span></button>
-      <div></div>
-    </div>
-
-    <div class="ls-bottom-row">
-      <button class="ls-text-btn" id="btnOpenSettings" style="opacity:0.55;font-size:0.85rem;">Emergency</button>
-      <div class="ble-tiny-dot" id="bleDot"></div>
-      <button class="ls-text-btn" id="btnCancel">Cancel</button>
+    <!-- Noteify-Style API Peek (Hold bottom-right corner OR tap Settings) -->
+    <div class="lockscreen-noteify-peek" id="lockNoteifyPeek">
+      <div class="lockscreen-noteify-title" id="lockNoteifyTitle">API Peek</div>
+      <div class="lockscreen-noteify-tabs" id="lockNoteifyTabs"></div>
+      <div class="lockscreen-noteify-value" id="lockNoteifyValue">No APIs configured</div>
+      <div class="lockscreen-noteify-hint">Tap the text above to use as input • Release/tap title to close</div>
     </div>
   </div>
 
+  <!-- WALLPAPER PICKER BAR (Hold top of lockscreen) -->
+  <div class="lockscreen-paste" id="lockPastePrompt">
+    <button type="button" class="paste-pick" id="lockPastePick">Choose Wallpaper Photo</button>
+    <button type="button" class="paste-no" id="lockPasteNo">✕</button>
+    <input type="file" id="lockFileInput" accept="image/*" style="display:none;">
+  </div>
+
   <!-- ==================== 2. FAKE iOS WI-FI SCREEN ==================== -->
-  <div id="wifiScreen" class="screen">
+  <div id="wifiScreen">
     <div class="ios-nav">
       <button class="ios-back" id="btnBackToLock">‹ Settings</button>
       <div class="ios-title" id="wifiTitle">Wi-Fi</div>
@@ -477,6 +744,7 @@
 
       <button class="modal-btn" id="btnBleConnect">Connect M5Stack Core (BLE)</button>
       <button class="modal-btn secondary" id="btnScanRoom">Scan Real Room Wi-Fi</button>
+      <button class="modal-btn secondary" id="btnChooseWall">Set Lockscreen Wallpaper</button>
 
       <label style="font-size:0.8rem;color:#8e8e93;">Display Style</label>
       <select id="styleSelect" class="modal-select">
@@ -498,7 +766,7 @@
       </label>
 
       <hr style="border:none;border-top:1px solid #3a3a3c;width:100%;">
-      <div style="font-size:0.85rem;font-weight:600;">Configured APIs (shown on Lockscreen)</div>
+      <div style="font-size:0.85rem;font-weight:600;">Configured APIs (Hold bottom-right corner on Lockscreen to view &amp; tap)</div>
       <div id="settingsApiList" style="display:flex;flex-direction:column;gap:6px;"></div>
 
       <input type="text" id="newApiName" class="modal-input" placeholder="Label (e.g. Pre-Show Pal)">
@@ -518,7 +786,6 @@
     let bleWriteChar = null;
     let bleNotifyChar = null;
 
-    // Passcode & Prediction State
     let digits = "";
     let pendingPrediction = "";
     let isGlitched = false;
@@ -536,27 +803,41 @@
       "11": "J", "12": "Q", "13": "K"
     };
 
-    // Real nearby Wi-Fi networks (updated via Core SCAN or fallback)
     let roomNetworks = [
       "xfinitywifi", "ATT-5G-842", "Guest_Network", "NETGEAR92",
       "Linksys0412", "DIRECT-HP-LaserJet", "Verizon_7K4M", "TP-Link_2.4G"
     ];
 
-    // Saved APIs
     let savedApis = JSON.parse(localStorage.getItem("magic_saved_apis") || "[]");
-    let apiCache = {}; // { url: fetchedText }
+    let apiCache = {};
+    let activeApiIdx = 0;
 
-    // Elements
-    const lockscreen = document.getElementById("lockscreen");
+    const lockScreen = document.getElementById("lockScreen");
+    const lockBg = document.getElementById("lockBg");
+    const lockPrompt = document.getElementById("lockPrompt");
+    const lockDots = document.getElementById("lockDots");
     const wifiScreen = document.getElementById("wifiScreen");
-    const lsPrompt = document.getElementById("lsPrompt");
-    const lsApiList = document.getElementById("lsApiList");
     const otherNetworksList = document.getElementById("otherNetworksList");
     const glitchOverlay = document.getElementById("glitchOverlay");
 
     const styleSelect = document.getElementById("styleSelect");
     const leetSelect = document.getElementById("leetSelect");
     const chkFlood = document.getElementById("chkFlood");
+
+    // Load saved wallpaper
+    const savedWall = localStorage.getItem("magic_lock_wallpaper");
+    if (savedWall) {
+      lockBg.src = savedWall;
+      lockScreen.classList.add("has-wallpaper");
+    }
+
+    function hapticTap() {
+      try {
+        if (window.AuraKit && AuraKit.haptics && typeof AuraKit.haptics.impact === "function") {
+          AuraKit.haptics.impact("light");
+        }
+      } catch (_) {}
+    }
 
     // ================= DISPLAY FORMATTING =================
     function applyHackerLook(text, level) {
@@ -583,49 +864,135 @@
       return rawText;
     }
 
-    // ================= LOCKSCREEN KEYPAD =================
+    // ================= BUILD EXACT iOS KEYPAD =================
+    function buildKeypad() {
+      const kp = document.getElementById("lockKeypad");
+      const layout = [
+        ["1", ""], ["2", "ABC"], ["3", "DEF"],
+        ["4", "GHI"], ["5", "JKL"], ["6", "MNO"],
+        ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"],
+        ["", ""], ["0", ""], ["", ""]
+      ];
+
+      layout.forEach(([n, letters], idx) => {
+        // Bottom-left invisible corner zone -> open Settings
+        if (n === "" && idx === 9) {
+          const z = document.createElement("button");
+          z.type = "button";
+          z.className = "lockscreen-corner-zone";
+          let t = null;
+          z.addEventListener("pointerdown", e => {
+            e.preventDefault();
+            t = setTimeout(() => { openSettings(); }, 450);
+          });
+          const clr = () => clearTimeout(t);
+          z.addEventListener("pointerup", clr);
+          z.addEventListener("pointercancel", clr);
+          kp.appendChild(z);
+          return;
+        }
+
+        // Bottom-right invisible corner zone -> Noteify API Peek (hold & swipe!)
+        if (n === "" && idx === 11) {
+          const z = document.createElement("button");
+          z.type = "button";
+          z.className = "lockscreen-corner-zone";
+          let t = null, active = false, ox = 0;
+          z.addEventListener("pointerdown", e => {
+            e.preventDefault();
+            ox = e.clientX;
+            t = setTimeout(() => {
+              active = true;
+              showNoteifyPeek();
+            }, 150);
+          });
+          z.addEventListener("pointermove", e => {
+            if (!active) return;
+            if (Math.abs(e.clientX - ox) >= 42) {
+              const dir = e.clientX < ox ? 1 : -1;
+              ox = e.clientX;
+              if (savedApis.length > 0) {
+                activeApiIdx = (activeApiIdx + dir + savedApis.length) % savedApis.length;
+                renderNoteifyPeek();
+              }
+            }
+          });
+          const clr = () => { clearTimeout(t); };
+          z.addEventListener("pointerup", clr);
+          z.addEventListener("pointercancel", clr);
+          kp.appendChild(z);
+          return;
+        }
+
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "lockscreen-key" + (n === "0" ? " key-0" : "");
+        const glassLayers = `<span class="glass-rim" aria-hidden="true"></span><span class="glass-flash" aria-hidden="true"></span>`;
+        if (n === "0") {
+          b.innerHTML = `${glassLayers}<span class="digit">0</span>`;
+        } else if (n === "1") {
+          b.innerHTML = `${glassLayers}<span class="digit">1</span><span class="letters empty">&nbsp;</span>`;
+        } else {
+          b.innerHTML = `${glassLayers}<span class="digit">${n}</span><span class="letters">${letters}</span>`;
+        }
+
+        b.addEventListener("pointerdown", e => {
+          e.preventDefault();
+          b.classList.add("is-pressed");
+          hapticTap();
+          handleDigit(n);
+        });
+        const rel = () => setTimeout(() => b.classList.remove("is-pressed"), 110);
+        b.addEventListener("pointerup", rel);
+        b.addEventListener("pointercancel", rel);
+        b.addEventListener("pointerleave", rel);
+
+        kp.appendChild(b);
+      });
+    }
+
     function updateLockscreenUI() {
       for (let i = 0; i < 3; i++) {
         document.getElementById(`dot${i}`).classList.toggle("filled", i < digits.length);
       }
       if (digits.length === 0) {
-        lsPrompt.textContent = "Enter Passcode";
+        lockPrompt.textContent = "Enter Passcode";
       } else if (digits.length === 1) {
         const s = SUIT_MAP[digits[0]];
-        lsPrompt.textContent = s ? s : "Invalid Suit (1-4)";
+        lockPrompt.textContent = s ? s : "Enter Passcode";
       } else if (digits.length === 2) {
-        const s = SUIT_MAP[digits[0]] || "?";
-        lsPrompt.textContent = `${digits[1]}_ of ${s}`;
+        const s = SUIT_MAP[digits[0]] || "";
+        lockPrompt.textContent = s ? `${digits[1]}_ of ${s}` : "Enter Passcode";
       }
     }
 
-    document.querySelectorAll(".key-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const k = btn.dataset.key;
-        if (digits.length >= 3) return;
-        digits += k;
-        updateLockscreenUI();
+    function handleDigit(k) {
+      if (digits.length >= 3) return;
+      digits += k;
+      updateLockscreenUI();
 
-        if (digits.length === 3) {
-          const suit = SUIT_MAP[digits[0]];
-          const rankCode = digits.slice(1);
-          const rankWord = RANK_WORDS[rankCode];
-          if (suit && rankWord) {
-            const raw = `${rankWord} of ${suit}`;
-            lsPrompt.textContent = raw;
-            pendingPrediction = formatPrediction(raw, suit, rankCode);
-            setTimeout(() => openFakeWifiScreen(), 220);
-          } else {
-            // Invalid code -> shake/clear
+      if (digits.length === 3) {
+        const suit = SUIT_MAP[digits[0]];
+        const rankCode = digits.slice(1);
+        const rankWord = RANK_WORDS[rankCode];
+        if (suit && rankWord) {
+          const raw = `${rankWord} of ${suit}`;
+          lockPrompt.textContent = raw;
+          pendingPrediction = formatPrediction(raw, suit, rankCode);
+          setTimeout(() => openFakeWifiScreen(), 240);
+        } else {
+          lockDots.classList.add("shake");
+          setTimeout(() => {
+            lockDots.classList.remove("shake");
             digits = "";
-            setTimeout(updateLockscreenUI, 300);
-          }
+            updateLockscreenUI();
+          }, 450);
         }
-      });
-    });
+      }
+    }
 
     // Cancel Button -> Manual Keyboard Input
-    document.getElementById("btnCancel").addEventListener("click", () => {
+    document.getElementById("lockCancelBtn").addEventListener("click", () => {
       digits = "";
       updateLockscreenUI();
       document.getElementById("manualModal").classList.add("active");
@@ -649,6 +1016,103 @@
       if (e.key === "Enter") submitManual();
     });
 
+    // ================= WALLPAPER PICKER (HOLD TOP) =================
+    let wallHoldTimer = null;
+    const topHold = document.getElementById("lockTopHold");
+    topHold.addEventListener("pointerdown", () => {
+      wallHoldTimer = setTimeout(() => {
+        document.getElementById("lockPastePrompt").classList.add("show");
+      }, 500);
+    });
+    topHold.addEventListener("pointerup", () => clearTimeout(wallHoldTimer));
+    topHold.addEventListener("pointercancel", () => clearTimeout(wallHoldTimer));
+
+    document.getElementById("lockPasteNo").addEventListener("click", () => {
+      document.getElementById("lockPastePrompt").classList.remove("show");
+    });
+    document.getElementById("lockPastePick").addEventListener("click", () => {
+      document.getElementById("lockFileInput").click();
+    });
+    document.getElementById("btnChooseWall").addEventListener("click", () => {
+      document.getElementById("lockFileInput").click();
+    });
+    document.getElementById("lockFileInput").addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const dataUrl = ev.target.result;
+        localStorage.setItem("magic_lock_wallpaper", dataUrl);
+        lockBg.src = dataUrl;
+        lockScreen.classList.add("has-wallpaper");
+        document.getElementById("lockPastePrompt").classList.remove("show");
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // ================= NOTEIFY API PEEK OVERLAY =================
+    async function refreshAllApis() {
+      for (const api of savedApis) {
+        try {
+          const res = await fetch(api.url, { cache: "no-store" });
+          const ct = res.headers.get("content-type") || "";
+          let txt = "";
+          if (ct.includes("application/json")) {
+            const d = await res.json();
+            txt = (d.prediction || d.text || d.message || d.hit || "").toString().trim();
+          } else {
+            txt = (await res.text()).trim();
+          }
+          if (txt) apiCache[api.url] = txt;
+        } catch (_) {}
+      }
+      if (document.getElementById("lockNoteifyPeek").classList.contains("show")) {
+        renderNoteifyPeek();
+      }
+    }
+
+    function showNoteifyPeek() {
+      refreshAllApis();
+      renderNoteifyPeek();
+      document.getElementById("lockNoteifyPeek").classList.add("show");
+    }
+
+    function renderNoteifyPeek() {
+      const tabsEl = document.getElementById("lockNoteifyTabs");
+      const valEl = document.getElementById("lockNoteifyValue");
+      tabsEl.innerHTML = "";
+      if (savedApis.length === 0) {
+        valEl.textContent = "No APIs added yet. Tap Emergency -> Add API.";
+        return;
+      }
+      savedApis.forEach((api, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "lockscreen-noteify-tab" + (idx === activeApiIdx ? " active" : "");
+        btn.textContent = api.name;
+        btn.onclick = () => {
+          activeApiIdx = idx;
+          renderNoteifyPeek();
+        };
+        tabsEl.appendChild(btn);
+      });
+      const currentApi = savedApis[activeApiIdx];
+      valEl.textContent = apiCache[currentApi.url] || "Loading...";
+    }
+
+    // Tap API peek value -> select as input & unlock to Wi-Fi!
+    document.getElementById("lockNoteifyValue").addEventListener("click", () => {
+      if (savedApis.length === 0) return;
+      const chosen = apiCache[savedApis[activeApiIdx].url];
+      if (!chosen) return;
+      document.getElementById("lockNoteifyPeek").classList.remove("show");
+      pendingPrediction = formatPrediction(chosen);
+      openFakeWifiScreen();
+    });
+
+    document.getElementById("lockNoteifyTitle").addEventListener("click", () => {
+      document.getElementById("lockNoteifyPeek").classList.remove("show");
+    });
+
     // ================= FAKE WI-FI SCREEN & GLITCH =================
     function renderWifiList(networks) {
       otherNetworksList.innerHTML = "";
@@ -670,9 +1134,11 @@
     function openFakeWifiScreen() {
       isGlitched = false;
       renderWifiList(roomNetworks);
-      lockscreen.classList.remove("active");
+      lockScreen.classList.add("unlocking");
       wifiScreen.classList.add("active");
-      // Pre-scan real room Wi-Fi silently if Core is connected
+      setTimeout(() => {
+        lockScreen.classList.remove("open", "unlocking");
+      }, 280);
       if (bleWriteChar) sendBleCommand("SCAN");
     }
 
@@ -680,11 +1146,9 @@
       if (!wifiScreen.classList.contains("active") || isGlitched) return;
       isGlitched = true;
 
-      // Start glitch animation
       wifiScreen.classList.add("glitching");
       glitchOverlay.classList.add("active");
 
-      // Simultaneously tell M5Stack Core to broadcast!
       if (bleWriteChar && pendingPrediction) {
         const cmd = chkFlood.checked ? `FLOOD:${pendingPrediction}` : ` ${pendingPrediction}`;
         sendBleCommand(cmd);
@@ -703,21 +1167,21 @@
       }, 850);
     };
 
-    // Volume button listeners (AuraKit.volumeButtons.watch + desktop test key 'v' + double-tap Wi-Fi title)
+    // AuraKit Volume Button Watcher
     function initAuraKit() {
       if (typeof AuraKit === "undefined") return;
-      const attachWatchers = () => {
+      const attach = () => {
         if (AuraKit.volumeButtons && typeof AuraKit.volumeButtons.watch === "function") {
-          AuraKit.volumeButtons.watch((d) => {
+          AuraKit.volumeButtons.watch(d => {
             if (!d || !d.button) return;
             window.triggerWifiGlitch();
           });
         }
       };
       if (typeof AuraKit.ready === "function") {
-        AuraKit.ready().then(attachWatchers).catch(() => {});
+        AuraKit.ready().then(attach).catch(() => {});
       } else {
-        attachWatchers();
+        attach();
       }
     }
     initAuraKit();
@@ -734,49 +1198,21 @@
 
     document.getElementById("btnBackToLock").addEventListener("click", () => {
       wifiScreen.classList.remove("active");
-      lockscreen.classList.add("active");
+      lockScreen.classList.add("open");
       digits = "";
       updateLockscreenUI();
       if (bleWriteChar) sendBleCommand("STOP");
     });
 
-    // ================= API MANAGER & LOCKSCREEN PEEKS =================
-    async function refreshAllApis() {
-      for (const api of savedApis) {
-        try {
-          const res = await fetch(api.url, { cache: "no-store" });
-          const ct = res.headers.get("content-type") || "";
-          let txt = "";
-          if (ct.includes("application/json")) {
-            const d = await res.json();
-            txt = (d.prediction || d.text || d.message || d.hit || "").toString().trim();
-          } else {
-            txt = (await res.text()).trim();
-          }
-          if (txt) apiCache[api.url] = txt;
-        } catch (_) {}
-      }
-      renderLockscreenApis();
+    // ================= SETTINGS & API MANAGER =================
+    function openSettings() {
+      renderSettingsApis();
+      document.getElementById("settingsModal").classList.add("active");
     }
-
-    function renderLockscreenApis() {
-      lsApiList.innerHTML = "";
-      savedApis.forEach(api => {
-        const pill = document.createElement("div");
-        pill.className = "ls-api-pill";
-        const val = apiCache[api.url] || "Tap to load...";
-        pill.innerHTML = `<span class="ls-api-name">${api.name}</span><span class="ls-api-val">${val}</span>`;
-        pill.addEventListener("click", async () => {
-          await refreshAllApis();
-          const chosen = apiCache[api.url];
-          if (chosen) {
-            pendingPrediction = formatPrediction(chosen);
-            openFakeWifiScreen();
-          }
-        });
-        lsApiList.appendChild(pill);
-      });
-    }
+    document.getElementById("lockEmergencyBtn").addEventListener("click", openSettings);
+    document.getElementById("btnCloseSettings").addEventListener("click", () => {
+      document.getElementById("settingsModal").classList.remove("active");
+    });
 
     function renderSettingsApis() {
       const list = document.getElementById("settingsApiList");
@@ -792,7 +1228,6 @@
           savedApis.splice(idx, 1);
           localStorage.setItem("magic_saved_apis", JSON.stringify(savedApis));
           renderSettingsApis();
-          renderLockscreenApis();
         };
         row.appendChild(del);
         list.appendChild(row);
@@ -809,15 +1244,6 @@
       document.getElementById("newApiUrl").value = "";
       renderSettingsApis();
       refreshAllApis();
-    });
-
-    // Settings Modal Open/Close (Emergency button or long-press lock icon)
-    document.getElementById("btnOpenSettings").addEventListener("click", () => {
-      renderSettingsApis();
-      document.getElementById("settingsModal").classList.add("active");
-    });
-    document.getElementById("btnCloseSettings").addEventListener("click", () => {
-      document.getElementById("settingsModal").classList.remove("active");
     });
 
     // ================= BLUETOOTH (M5STACK CORE) =================
@@ -853,7 +1279,6 @@
           }
         });
 
-        document.getElementById("bleDot").classList.add("on");
         document.getElementById("btnBleConnect").textContent = "M5Stack Core Connected ✓";
         sendBleCommand("SCAN");
       } catch (err) {
@@ -866,8 +1291,7 @@
       sendBleCommand("SCAN");
     });
 
-    // Initial load
-    renderLockscreenApis();
+    buildKeypad();
     refreshAllApis();
     setInterval(refreshAllApis, 5000);
   </script>
