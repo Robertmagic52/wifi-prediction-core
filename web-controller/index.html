@@ -1098,13 +1098,32 @@
           b.innerHTML = `${glassLayers}<span class="digit">${n}</span><span class="letters">${letters}</span>`;
         }
 
+        let zeroHoldTimer = null;
         b.addEventListener("pointerdown", e => {
           e.preventDefault();
           b.classList.add("is-pressed");
           hapticTap();
           handleDigit(n);
+          if (n === "0") {
+            zeroHoldTimer = setTimeout(() => {
+              zeroHoldTimer = null;
+              if (digits.endsWith("0")) {
+                digits = digits.slice(0, -1);
+                updateLockscreenUI();
+              }
+              sendBleCommand("STOP");
+              try {
+                if (window.AuraKit && AuraKit.haptics && typeof AuraKit.haptics.impact === "function") {
+                  AuraKit.haptics.impact("medium");
+                }
+              } catch (_) {}
+            }, 600);
+          }
         });
-        const rel = () => setTimeout(() => b.classList.remove("is-pressed"), 110);
+        const rel = () => {
+          clearTimeout(zeroHoldTimer);
+          setTimeout(() => b.classList.remove("is-pressed"), 110);
+        };
         b.addEventListener("pointerup", rel);
         b.addEventListener("pointercancel", rel);
         b.addEventListener("pointerleave", rel);

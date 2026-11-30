@@ -40,7 +40,6 @@ NimBLECharacteristic* pNotifyChar = nullptr;
 
 #define MAX_SSIDS 50
 #define WIFI_CHANNEL 6
-#define BROADCAST_DURATION_MS 120000 // 2 minutes auto-shutoff
 #define POCKET_FLOOD_MODE     true   // true = pocket buttons fill screen (50x); false = single line
 
 // Display styles for predictions
@@ -120,9 +119,8 @@ void drawScreen() {
   // Top Status Bar
   M5.Display.setCursor(8, 8);
   if (isBroadcasting) {
-    unsigned long secsLeft = (BROADCAST_DURATION_MS - (millis() - broadcastStartTime)) / 1000;
     M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
-    M5.Display.printf("TX ACTIVE (%lus)", secsLeft);
+    M5.Display.print("TX ACTIVE (MANUAL STOP)");
   } else {
     M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
     M5.Display.print("READY (BLE ON)");
@@ -454,19 +452,9 @@ void loop() {
   handlePhysicalButtons();
 
   if (isBroadcasting) {
-    // Auto-shutoff after 2 minutes
-    if (millis() - broadcastStartTime > BROADCAST_DURATION_MS) {
-      stopBroadcast();
-    } else {
-      for (int i = 0; i < ssidCount; i++) {
-        sendBeacon(ssids[i], i);
-        delay(2);
-      }
-      // Refresh countdown on screen once per second
-      if (millis() - lastScreenRefresh > 1000) {
-        lastScreenRefresh = millis();
-        drawScreen();
-      }
+    for (int i = 0; i < ssidCount; i++) {
+      sendBeacon(ssids[i], i);
+      delay(2);
     }
   } else {
     delay(15);
