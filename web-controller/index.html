@@ -759,6 +759,10 @@
         <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
         <div class="sheet-row sheet-action" id="btnChooseWall">Set Lockscreen Wallpaper</div>
         <div class="sheet-row sheet-action" id="btnClearWall" style="color:#ff453a;">Remove Wallpaper</div>
+        <div class="sheet-row">
+          <span>MongoDB Cloud Sync</span>
+          <span id="cloudSyncStatus" style="color:#8e8e93;font-size:14px;">Checking...</span>
+        </div>
       </div>
 
       <div class="sheet-header">Prediction Format</div>
@@ -870,10 +874,94 @@
     const glitchDelaySelect = document.getElementById("glitchDelaySelect");
     const chkFlood = document.getElementById("chkFlood");
 
+    const cloudSyncStatus = document.getElementById("cloudSyncStatus");
+
+    function collectSettingsObject() {
+      return {
+        style: styleSelect.value,
+        leet: leetSelect.value,
+        glitchDelay: glitchDelaySelect.value,
+        flood: chkFlood.checked,
+        savedApis,
+        wallpaper: localStorage.getItem("magic_lock_wallpaper") || ""
+      };
+    }
+
+    function applySettingsObject(s) {
+      if (!s) return;
+      if (s.style) { styleSelect.value = s.style; localStorage.setItem("magic_style", s.style); }
+      if (s.leet)  { leetSelect.value = s.leet; localStorage.setItem("magic_leet", s.leet); }
+      if (s.glitchDelay !== undefined) {
+        glitchDelaySelect.value = String(s.glitchDelay);
+        localStorage.setItem("magic_glitch_delay", String(s.glitchDelay));
+      }
+      if (typeof s.flood === "boolean") {
+        chkFlood.checked = s.flood;
+        localStorage.setItem("magic_flood", s.flood ? "1" : "0");
+      }
+      if (Array.isArray(s.savedApis)) {
+        savedApis = s.savedApis;
+        localStorage.setItem("magic_saved_apis", JSON.stringify(savedApis));
+        renderSettingsApis();
+        refreshAllApis();
+      }
+      if (typeof s.wallpaper === "string") {
+        if (s.wallpaper) {
+          localStorage.setItem("magic_lock_wallpaper", s.wallpaper);
+          lockBg.src = s.wallpaper;
+          lockScreen.classList.add("has-wallpaper");
+        } else {
+          localStorage.removeItem("magic_lock_wallpaper");
+          lockBg.removeAttribute("src");
+          lockScreen.classList.remove("has-wallpaper");
+        }
+      }
+    }
+
+    async function loadSettingsFromCloud() {
+      try {
+        const res = await fetch("/api/settings", { cache: "no-store" });
+        const data = await res.json();
+        if (!data.configured) {
+          cloudSyncStatus.textContent = "Add MONGODB_URI";
+          cloudSyncStatus.style.color = "#ff9f0a";
+          return;
+        }
+        cloudSyncStatus.textContent = "Connected ✓";
+        cloudSyncStatus.style.color = "#30d158";
+        if (data.settings) applySettingsObject(data.settings);
+      } catch (_) {
+        cloudSyncStatus.textContent = "Offline (local)";
+      }
+    }
+
+    async function saveSettingsToCloud() {
+      try {
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ settings: collectSettingsObject() })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          cloudSyncStatus.textContent = "Saved ✓";
+          cloudSyncStatus.style.color = "#30d158";
+        }
+      } catch (_) {}
+    }
+
     const savedDelay = localStorage.getItem("magic_glitch_delay");
     if (savedDelay !== null) glitchDelaySelect.value = savedDelay;
     glitchDelaySelect.addEventListener("change", () => {
       localStorage.setItem("magic_glitch_delay", glitchDelaySelect.value);
+      saveSettingsToCloud();
+    });
+
+    const savedFlood = localStorage.getItem("magic_flood");
+    if (savedFlood !== null) chkFlood.checked = (savedFlood === "1");
+    chkFlood.addEventListener("change", () => {
+      localStorage.setItem("magic_flood", chkFlood.checked ? "1" : "0");
+      saveSettingsToCloud();
     });
 
     const savedStyle = localStorage.getItem("magic_style");
@@ -884,6 +972,7 @@
     function syncStyle() {
       localStorage.setItem("magic_style", styleSelect.value);
       localStorage.setItem("magic_leet", leetSelect.value);
+      saveSettingsToCloud();
       if (isBleConnected()) {
         let coreStyle = "TEXT";
         if (styleSelect.value === "EMOJI") coreStyle = "EMOJI";
@@ -1154,6 +1243,7 @@
       localStorage.removeItem("magic_lock_wallpaper");
       lockBg.removeAttribute("src");
       lockScreen.classList.remove("has-wallpaper");
+      saveSettingsToCloud();
     });
     document.getElementById("lockFileInput").addEventListener("change", e => {
       const file = e.target.files[0];
@@ -1164,6 +1254,7 @@
         localStorage.setItem("magic_lock_wallpaper", dataUrl);
         lockBg.src = dataUrl;
         lockScreen.classList.add("has-wallpaper");
+        saveSettingsToCloud();
       };
       reader.readAsDataURL(file);
     });
@@ -1424,6 +1515,7 @@
           savedApis.splice(idx, 1);
           localStorage.setItem("magic_saved_apis", JSON.stringify(savedApis));
           renderSettingsApis();
+          saveSettingsToCloud();
         };
         row.appendChild(del);
         list.appendChild(row);
@@ -1440,6 +1532,7 @@
       document.getElementById("newApiUrl").value = "";
       renderSettingsApis();
       refreshAllApis();
+      saveSettingsToCloud();
     });
 
     // ================= BLUETOOTH (AURAKIT.BLE + WEB BLUETOOTH FALLBACK) =================
@@ -1531,6 +1624,7 @@
     });
 
     buildKeypad();
+    loadSettingsFromCloud();
     refreshAllApis();
     setInterval(refreshAllApis, 5000);
   </script>
