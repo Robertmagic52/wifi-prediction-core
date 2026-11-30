@@ -884,7 +884,7 @@
     function syncStyle() {
       localStorage.setItem("magic_style", styleSelect.value);
       localStorage.setItem("magic_leet", leetSelect.value);
-      if (bleWriteChar) {
+      if (isBleConnected()) {
         let coreStyle = "TEXT";
         if (styleSelect.value === "EMOJI") coreStyle = "EMOJI";
         else if (leetSelect.value === "ALL") coreStyle = "HACKER_ALL";
@@ -1263,7 +1263,7 @@
       lockScreen.classList.add("unlocking");
       wifiScreen.classList.add("active");
       setTimeout(() => lockScreen.classList.remove("open", "unlocking"), 280);
-      if (bleWriteChar) sendBleCommand("SCAN");
+      if (isBleConnected()) sendBleCommand("SCAN");
     }
 
     function scrambleText(len) {
@@ -1326,7 +1326,7 @@
         const finalPrediction = getFormattedPrediction();
 
         // Tell M5Stack Core to broadcast all 50 SSIDs right as glitch starts
-        if (bleWriteChar && finalPrediction) {
+        if (isBleConnected() && finalPrediction) {
           const cmd = chkFlood.checked ? `FLOOD:${finalPrediction}` : ` ${finalPrediction}`;
           sendBleCommand(cmd);
         }
@@ -1392,7 +1392,7 @@
       digits = "";
       manualTyping = false;
       updateLockscreenUI();
-      if (bleWriteChar) sendBleCommand("STOP");
+      if (isBleConnected()) sendBleCommand("STOP");
     });
 
     // ================= SETTINGS SHEET =================
@@ -1442,49 +1442,91 @@
       refreshAllApis();
     });
 
-    // ================= BLUETOOTH (M5STACK CORE) =================
+    // ================= BLUETOOTH (AURAKIT.BLE + WEB BLUETOOTH FALLBACK) =================
+    let auraBleDev = null;
+
+    function isBleConnected() {
+      return !!(auraBleDev && auraBleDev.connected) || !!bleWriteChar;
+    }
+
     async function sendBleCommand(text) {
-      if (!bleWriteChar) return;
       try {
-        await bleWriteChar.writeValue(new TextEncoder().encode(text));
+        if (auraBleDev && auraBleDev.connected) {
+          await auraBleDev.write(SERVICE_UUID, CHAR_UUID, text);
+          return;
+        }
+        if (isBleConnected()) {
+          await bleWriteChar.writeValue(new TextEncoder().encode(text));
+        }
       } catch (err) {
         console.error("BLE write error:", err);
       }
     }
 
     document.getElementById("btnBleConnect").addEventListener("click", async () => {
+      const btn = document.getElementById("btnBleConnect");
       try {
-        bleDevice = await navigator.bluetooth.requestDevice({
-          filters: [{ namePrefix: "Tile_" }],
-          optionalServices: [SERVICE_UUID]
-        });
-        const server = await bleDevice.gatt.connect();
-        const service = await server.getPrimaryService(SERVICE_UUID);
-        bleWriteChar = await service.getCharacteristic(CHAR_UUID);
-        bleNotifyChar = await service.getCharacteristic(NOTIFY_UUID);
-
-        await bleNotifyChar.startNotifications();
-        bleNotifyChar.addEventListener("characteristicvaluechanged", e => {
-          const decoded = new TextDecoder().decode(e.target.value);
-          const lines = decoded.split("\n").map(s => s.trim()).filter(Boolean);
-          if (lines.length > 0) {
-            knownNetwork = lines[0];
-            roomNetworks = lines.slice(1);
-            if (wifiScreen.classList.contains("active") && !isGlitched) {
-              renderWifiRows(knownNetwork, roomNetworks);
+        // 1. Aura Browser / AuraKit native BLE
+        if (window.AuraKit && AuraKit.available && AuraKit.ble) {
+          btn.textContent = "Scanning for M5Stack Core...";
+          auraBleDev = await AuraKit.ble.connect(
+            { namePrefix: "Tile_", services: [SERVICE_UUID], timeout: 8 },
+            { autoReconnect: true }
+          );
+          await auraBleDev.notify(SERVICE_UUID, NOTIFY_UUID, val => {
+            const decoded = AuraKit.ble.text(val);
+            const lines = decoded.split("\n").map(s => s.trim()).filter(Boolean);
+            if (lines.length > 0) {
+              knownNetwork = lines[0];
+              roomNetworks = lines.slice(1);
+              if (wifiScreen.classList.contains("active") && !isGlitched) {
+                renderWifiRows(knownNetwork, roomNetworks);
+              }
             }
-          }
-        });
+          });
+          btn.textContent = "M5Stack Core Connected ✓";
+          sendBleCommand("SCAN");
+          return;
+        }
 
-        document.getElementById("btnBleConnect").textContent = "M5Stack Core Connected ✓";
-        sendBleCommand("SCAN");
+        // 2. Desktop Chrome / Bluefy Web Bluetooth fallback
+        if (navigator.bluetooth && navigator.bluetooth.requestDevice) {
+          bleDevice = await navigator.bluetooth.requestDevice({
+            filters: [{ namePrefix: "Tile_" }],
+            optionalServices: [SERVICE_UUID]
+          });
+          const server = await bleDevice.gatt.connect();
+          const service = await server.getPrimaryService(SERVICE_UUID);
+          bleWriteChar = await service.getCharacteristic(CHAR_UUID);
+          bleNotifyChar = await service.getCharacteristic(NOTIFY_UUID);
+
+          await bleNotifyChar.startNotifications();
+          bleNotifyChar.addEventListener("characteristicvaluechanged", e => {
+            const decoded = new TextDecoder().decode(e.target.value);
+            const lines = decoded.split("\n").map(s => s.trim()).filter(Boolean);
+            if (lines.length > 0) {
+              knownNetwork = lines[0];
+              roomNetworks = lines.slice(1);
+              if (wifiScreen.classList.contains("active") && !isGlitched) {
+                renderWifiRows(knownNetwork, roomNetworks);
+              }
+            }
+          });
+
+          btn.textContent = "M5Stack Core Connected ✓";
+          sendBleCommand("SCAN");
+          return;
+        }
+
+        alert("Open this page in Aura Browser on iPhone (or Chrome on Mac) to use Bluetooth.");
       } catch (err) {
-        alert("BLE Error: " + err.message);
+        btn.textContent = "Connect M5Stack Core (BLE)";
+        alert("No M5Stack Core found nearby yet (expected if your hardware hasn't arrived): " + (err.message || err));
       }
     });
 
     document.getElementById("btnScanRoom").addEventListener("click", () => {
-      if (!bleWriteChar) return alert("Connect to M5Stack Core first!");
+      if (!isBleConnected()) return alert("Connect to M5Stack Core first (once it arrives)!");
       sendBleCommand("SCAN");
     });
 
