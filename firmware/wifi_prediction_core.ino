@@ -19,12 +19,8 @@
  *       - Button A: Clear current card input
  *       - Button B: STOP active broadcast & reset
  *       - Button C: Toggle screen backlight (Stealth Mode)
- *   - Auto-Lock: 5 seconds after your last press (configurable below or via BLE "LOCK:3"), it locks in & broadcasts!
- *
- * BLE Input (iPhone / Web / API Peek):
- *   - Send any newline-separated text over BLE to display on screen & broadcast as Wi-Fi.
- *   - Send "LOCK:3" (or any number of seconds) to change auto-lock delay on the fly.
- *   - Send "STOP" to stop broadcasting.
+ *   - Auto-Lock: 5 seconds after your last press (configurable below or via BLE "LOCK:3").
+ *   - Manual Stop: Broadcasts until stopped via Double-Click Button B or BLE "STOP" (hold 0 on phone).
  */
 
 #include <M5Unified.h>
@@ -40,9 +36,8 @@ NimBLECharacteristic* pNotifyChar = nullptr;
 
 #define MAX_SSIDS 50
 #define WIFI_CHANNEL 6
-#define POCKET_FLOOD_MODE     true   // true = pocket buttons fill screen (50x); false = single line
+#define POCKET_FLOOD_MODE true // true = pocket buttons fill screen (50x); false = single line
 
-// Display styles for predictions
 enum DisplayStyle {
   STYLE_TEXT,        // "Seven of Hearts"
   STYLE_EMOJI,       // "7 ♥️"
@@ -56,9 +51,14 @@ unsigned long cardLockDelayMs = 5000;
 
 String ssids[MAX_SSIDS];
 int ssidCount = 0;
+int beaconIndex = 0;
 bool isBroadcasting = false;
-unsigned long broadcastStartTime = 0;
 bool screenOn = true;
+
+// Thread-safe BLE command queue (NimBLE runs on Core 0, loop() runs on Core 1)
+portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
+volatile bool hasPendingBleCmd = false;
+String pendingBleCmd = "";
 
 // CHaSeD Suit & Card Input State
 const char* suitNames[4] = { "Clubs", "Hearts", "Spades", "Diamonds" };
@@ -71,8 +71,8 @@ const char* rankNames[14] = {
   "--", "Ace", "Two", "Three", "Four", "Five", "Six", "Seven",
   "Eight", "Nine", "Ten", "Jack", "Queen", "King"
 };
-int selectedSuit = -1; // -1 = none selected yet
-int selectedValue = 0; // 0 = none, 1..13 = Ace..King
+int selectedSuit = -1;
+int selectedValue = 0;
 bool pendingCardLock = false;
 unsigned long lastButtonPressTime = 0;
 
@@ -120,7 +120,7 @@ void drawScreen() {
   M5.Display.setCursor(8, 8);
   if (isBroadcasting) {
     M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
-    M5.Display.print("TX ACTIVE (MANUAL STOP)");
+    M5.Display.printf("TX ACTIVE (%d SSIDs)", ssidCount);
   } else {
     M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
     M5.Display.print("READY (BLE ON)");
@@ -128,7 +128,7 @@ void drawScreen() {
 
   M5.Display.drawFastHLine(0, 32, 320, TFT_DARKGREY);
 
-  // Main Content: either card builder or active peek/SSIDs
+  // Main Content: card builder or active peek/SSIDs
   M5.Display.setCursor(8, 46);
   if (pendingCardLock || (selectedSuit >= 0 || selectedValue > 0)) {
     M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
@@ -145,7 +145,9 @@ void drawScreen() {
     M5.Display.setTextSize(2);
     for (int i = 0; i < min(ssidCount, 6); i++) {
       M5.Display.setCursor(8, 44 + (i * 24));
-      M5.Display.println(ssids[i]);
+      String trimmed = ssids[i];
+      trimmed.trim();
+      M5.Display.println(trimmed);
     }
   } else {
     M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
@@ -174,6 +176,7 @@ void clearCardInput() {
 void stopBroadcast() {
   isBroadcasting = false;
   ssidCount = 0;
+  beaconIndex = 0;
   selectedSuit = -1;
   selectedValue = 0;
   pendingCardLock = false;
@@ -197,7 +200,6 @@ String applyHackerStyle(String text, bool replaceAll) {
 
     if (sub != 0) {
       matchCount++;
-      // "ALL" swaps every match; "SOME" swaps roughly half (every other match)
       if (replaceAll || (matchCount % 2 == 1)) {
         out += sub;
         continue;
@@ -221,7 +223,14 @@ String formatCardPrediction(int val, int suit) {
 void triggerFlood(String phrase) {
   phrase.trim();
   if (phrase.length() == 0) return;
+
+  // Keep phrase <= 19 chars if needed so 0..6 leading + 0..7 trailing spaces stay within 32-byte SSID limit
+  if (phrase.length() > 19) {
+    phrase = phrase.substring(0, 19);
+  }
+
   ssidCount = MAX_SSIDS; // 50 unnumbered unique SSIDs
+  beaconIndex = 0;
   for (int i = 0; i < ssidCount; i++) {
     int lead = i / 8;   // 0..6 leading spaces
     int trail = i % 8;  // 0..7 trailing spaces
@@ -235,12 +244,11 @@ void triggerFlood(String phrase) {
   selectedValue = 0;
   pendingCardLock = false;
   isBroadcasting = true;
-  broadcastStartTime = millis();
   drawScreen();
 }
 
 void scanRoomWifiAndNotify() {
-  int n = WiFi.scanNetworks(false, false, false, 150);
+  int n = WiFi.scanNetworks(false, false, false, 120);
   String result = "";
   int count = 0;
   for (int i = 0; i < n && count < 10; i++) {
@@ -253,13 +261,16 @@ void scanRoomWifiAndNotify() {
     }
   }
   WiFi.scanDelete();
+  // Restore broadcast channel after scan
+  esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
+
   if (pNotifyChar != nullptr && result.length() > 0) {
     pNotifyChar->setValue(result.c_str());
     pNotifyChar->notify();
   }
 }
 
-void startBroadcastFromLines(String input) {
+void processBleCommand(String input) {
   input.trim();
   if (input.equalsIgnoreCase("STOP")) {
     stopBroadcast();
@@ -269,8 +280,6 @@ void startBroadcastFromLines(String input) {
     scanRoomWifiAndNotify();
     return;
   }
-
-  // Allow changing auto-lock delay over BLE, e.g. "LOCK:3" (seconds)
   if (input.startsWith("LOCK:") || input.startsWith("lock:")) {
     int secs = input.substring(5).toInt();
     if (secs >= 1 && secs <= 30) {
@@ -279,8 +288,6 @@ void startBroadcastFromLines(String input) {
     }
     return;
   }
-
-  // Allow changing pocket button style over BLE: STYLE:TEXT | EMOJI | HACKER_SOME | HACKER_ALL
   if (input.startsWith("STYLE:") || input.startsWith("style:")) {
     String mode = input.substring(6);
     mode.trim();
@@ -292,14 +299,13 @@ void startBroadcastFromLines(String input) {
     drawScreen();
     return;
   }
-
-  // "FLOOD:<text>" expands one phrase into 18 unnumbered SSIDs (unique via subtle spacing)
   if (input.startsWith("FLOOD:") || input.startsWith("flood:")) {
     triggerFlood(input.substring(6));
     return;
   }
 
   ssidCount = 0;
+  beaconIndex = 0;
   int start = 0;
   while (ssidCount < MAX_SSIDS && start < (int)input.length()) {
     int nl = input.indexOf('\n', start);
@@ -317,15 +323,23 @@ void startBroadcastFromLines(String input) {
     selectedValue = 0;
     pendingCardLock = false;
     isBroadcasting = true;
-    broadcastStartTime = millis();
     drawScreen();
   }
 }
 
+class ServerCallbacks : public NimBLEServerCallbacks {
+  void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override {
+    NimBLEDevice::startAdvertising();
+  }
+};
+
 class WriteCallback : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
     std::string val = pChar->getValue();
-    startBroadcastFromLines(String(val.c_str()));
+    portENTER_CRITICAL(&bleMux);
+    pendingBleCmd = String(val.c_str());
+    hasPendingBleCmd = true;
+    portEXIT_CRITICAL(&bleMux);
   }
 };
 
@@ -401,8 +415,8 @@ void handlePhysicalButtons() {
     } else {
       ssids[0] = String(" ") + formatted;
       ssidCount = 1;
+      beaconIndex = 0;
       isBroadcasting = true;
-      broadcastStartTime = millis();
       drawScreen();
     }
   }
@@ -419,13 +433,15 @@ void setup() {
   M5.BtnB.setHoldThresh(600);
   M5.BtnC.setHoldThresh(600);
 
-  // Start hidden AP so the Wi-Fi radio is active on Channel 6
-  WiFi.mode(WIFI_AP);
+  // Use AP+STA mode so BOTH WiFi.scanNetworks() and raw AP beacon TX work
+  WiFi.mode(WIFI_AP_STA);
   WiFi.softAP("hidden_setup", nullptr, WIFI_CHANNEL, 1);
 
   // Start BLE Server disguised as a common tracker
   NimBLEDevice::init("Tile_8F2A");
   NimBLEServer* pServer = NimBLEDevice::createServer();
+  pServer->setCallbacks(new ServerCallbacks());
+
   NimBLEService* pService = pServer->createService(SERVICE_UUID);
   NimBLECharacteristic* pChar = pService->createCharacteristic(
     CHARACTERISTIC_UUID,
@@ -446,17 +462,25 @@ void setup() {
   drawScreen();
 }
 
-unsigned long lastScreenRefresh = 0;
-
 void loop() {
+  // Safely process any BLE command on Core 1
+  if (hasPendingBleCmd) {
+    String cmd;
+    portENTER_CRITICAL(&bleMux);
+    cmd = pendingBleCmd;
+    hasPendingBleCmd = false;
+    portEXIT_CRITICAL(&bleMux);
+    processBleCommand(cmd);
+  }
+
   handlePhysicalButtons();
 
-  if (isBroadcasting) {
-    for (int i = 0; i < ssidCount; i++) {
-      sendBeacon(ssids[i], i);
-      delay(2);
-    }
+  // Transmit 1 beacon per tick so buttons stay responsive at 2ms cadence
+  if (isBroadcasting && ssidCount > 0) {
+    sendBeacon(ssids[beaconIndex], beaconIndex);
+    beaconIndex = (beaconIndex + 1) % ssidCount;
+    delay(2);
   } else {
-    delay(15);
+    delay(10);
   }
 }

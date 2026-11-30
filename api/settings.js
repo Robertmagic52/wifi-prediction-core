@@ -7,8 +7,9 @@ async function getCollection() {
   if (!uri) return null;
 
   if (!cachedClient) {
-    cachedClient = new MongoClient(uri);
-    await cachedClient.connect();
+    const client = new MongoClient(uri);
+    await client.connect();
+    cachedClient = client;
   }
   const dbName = process.env.MONGODB_DB || "wifi_prediction";
   return cachedClient.db(dbName).collection("settings");

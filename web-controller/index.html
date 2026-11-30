@@ -1269,11 +1269,22 @@
       if (!file) return;
       const reader = new FileReader();
       reader.onload = ev => {
-        const dataUrl = ev.target.result;
-        localStorage.setItem("magic_lock_wallpaper", dataUrl);
-        lockBg.src = dataUrl;
-        lockScreen.classList.add("has-wallpaper");
-        saveSettingsToCloud();
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 750;
+          const scale = Math.min(1, maxW / img.width);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL("image/jpeg", 0.78);
+          try { localStorage.setItem("magic_lock_wallpaper", compressed); } catch (_) {}
+          lockBg.src = compressed;
+          lockScreen.classList.add("has-wallpaper");
+          saveSettingsToCloud();
+        };
+        img.src = ev.target.result;
       };
       reader.readAsDataURL(file);
     });
@@ -1341,11 +1352,12 @@
         <div class="ios26-row">
           <div class="wifi-row-left">
             <span class="wifi-check-slot"></span>
-            <span class="wifi-name">${knownName}</span>
+            <span class="wifi-name"></span>
           </div>
           <div class="wifi-icons">${ICONS_HTML}</div>
         </div>
       `;
+      knownNetworkCard.querySelector(".wifi-name").textContent = knownName;
 
       otherNetworksList.innerHTML = "";
       othersList.forEach(name => {
@@ -1354,10 +1366,11 @@
         row.innerHTML = `
           <div class="wifi-row-left">
             <span class="wifi-check-slot"></span>
-            <span class="wifi-name">${name}</span>
+            <span class="wifi-name"></span>
           </div>
           <div class="wifi-icons">${ICONS_HTML}</div>
         `;
+        row.querySelector(".wifi-name").textContent = name;
         otherNetworksList.appendChild(row);
       });
 
