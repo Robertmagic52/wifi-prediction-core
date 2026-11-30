@@ -636,10 +636,68 @@
       width: 100%;
     }
     .sheet-header {
-      font-size: 13px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
       color: var(--ios-muted);
       text-transform: uppercase;
-      padding: 0 16px 6px;
+      padding: 0 16px 7px;
+    }
+    .sheet-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: #1c1c1e;
+      padding: 4px;
+      margin: 12px 16px 2px;
+      border-radius: 12px;
+    }
+    .sheet-tab-btn {
+      background: transparent;
+      border: 0;
+      color: var(--ios-muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 4px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .sheet-tab-btn.active {
+      background: #3a3a3c;
+      color: #fff;
+    }
+    .sheet-pane { display: none; }
+    .sheet-pane.active { display: block; }
+    .sheet-note {
+      font-size: 13px;
+      color: var(--ios-muted);
+      padding: 0 16px 14px;
+      line-height: 1.4;
+      margin-top: -12px;
+    }
+    .moabt-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    .moabt-cell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-bottom: 0.5px solid var(--ios-sep);
+      border-right: 0.5px solid var(--ios-sep);
+      gap: 6px;
+    }
+    .moabt-cell:nth-child(2n) { border-right: none; }
+    .moabt-cell input {
+      background: transparent;
+      border: 0;
+      color: #fff;
+      font-size: 14px;
+      text-align: right;
+      width: 88px;
+      outline: none;
     }
   </style>
 </head>
@@ -714,7 +772,7 @@
         </div>
         <div class="ios26-hero-sep"></div>
         <div class="ios26-row">
-          <span>Wi-Fi</span>
+          <span id="btnOpenRealWifi" style="cursor:pointer;">Wi-Fi</span>
           <div class="ios26-toggle"></div>
         </div>
         <div class="ios26-row">
@@ -767,115 +825,146 @@
       <button class="sheet-done" id="btnCloseSettings">Done</button>
     </div>
 
+    <div class="sheet-tabs" id="settingsTabs">
+      <button type="button" class="sheet-tab-btn active" data-pane="paneGeneral">General</button>
+      <button type="button" class="sheet-tab-btn" data-pane="paneCard">Cards</button>
+      <button type="button" class="sheet-tab-btn" data-pane="paneMoabt">MOABT</button>
+      <button type="button" class="sheet-tab-btn" data-pane="paneLeet">Lookalikes</button>
+    </div>
+
     <div class="sheet-body">
-      <div class="sheet-header">Connection &amp; Hardware</div>
-      <div class="sheet-group">
-        <div class="sheet-row">
-          <span>Connection Mode</span>
-          <select id="connModeSelect" class="sheet-select">
-            <option value="AUTO" selected>Auto (Wi-Fi / BLE)</option>
-            <option value="WIFI">Local Wi-Fi (magic.hacker)</option>
-            <option value="BLE">Bluetooth (BLE)</option>
-          </select>
+      <!-- TAB 1: GENERAL -->
+      <div class="sheet-pane active" id="paneGeneral">
+        <div class="sheet-header">Device &amp; Connection</div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <span>Connection Mode</span>
+            <select id="connModeSelect" class="sheet-select">
+              <option value="AUTO" selected>Auto (Wi-Fi / BLE)</option>
+              <option value="WIFI">Local Wi-Fi (magic.hacker)</option>
+              <option value="BLE">Bluetooth (BLE)</option>
+            </select>
+          </div>
+          <div class="sheet-row">
+            <span>Device Wi-Fi Name</span>
+            <input type="text" id="apSsidInput" class="sheet-input" value="WIFI" placeholder="WIFI" maxlength="31" style="color:#fff;width:140px;">
+          </div>
+          <div class="sheet-row sheet-action" id="btnSaveApSsid">Save &amp; Restart Device Wi-Fi</div>
+          <div class="sheet-row sheet-action" id="btnTestLocal">Test Local Server (magic.hacker)</div>
+          <div class="sheet-row sheet-action" id="btnBleConnect">Connect M5Stack Core (BLE)</div>
+          <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
         </div>
-        <div class="sheet-row">
-          <span>Device Wi-Fi Name</span>
-          <input type="text" id="apSsidInput" class="sheet-input" value="WIFI" placeholder="WIFI" maxlength="31" style="color:#fff;width:140px;">
+
+        <div class="sheet-header">Performance &amp; Glitch</div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <span>Display Style</span>
+            <select id="styleSelect" class="sheet-select">
+              <option value="TEXT">Spelled Out</option>
+              <option value="EMOJI">Value + Emoji</option>
+              <option value="HACKER">Hacker Look</option>
+            </select>
+          </div>
+          <div class="sheet-row">
+            <span>Glitch Delay</span>
+            <select id="glitchDelaySelect" class="sheet-select">
+              <option value="0" selected>0s (Instant)</option>
+              <option value="1">1s</option>
+              <option value="2">2s</option>
+              <option value="3">3s</option>
+              <option value="5">5s</option>
+              <option value="8">8s</option>
+              <option value="10">10s</option>
+            </select>
+          </div>
+          <div class="sheet-row">
+            <span>Flood 50x + Broadcast</span>
+            <input type="checkbox" id="chkFlood" checked style="width:20px;height:20px;accent-color:#30d158;">
+          </div>
         </div>
-        <div class="sheet-row sheet-action" id="btnSaveApSsid">Save &amp; Restart Device Wi-Fi</div>
-        <div class="sheet-row sheet-action" id="btnTestLocal">Test Local Server (magic.hacker)</div>
-        <div class="sheet-row sheet-action" id="btnBleConnect">Connect M5Stack Core (BLE)</div>
-        <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
-        <div class="sheet-row sheet-action" id="btnChooseWall">Set Lockscreen Wallpaper</div>
-        <div class="sheet-row sheet-action" id="btnClearWall" style="color:#ff453a;">Remove Wallpaper</div>
-        <div class="sheet-row">
-          <span>MongoDB Cloud Sync</span>
-          <span id="cloudSyncStatus" style="color:#8e8e93;font-size:14px;">Checking...</span>
+
+        <div class="sheet-header">Lockscreen &amp; Sync</div>
+        <div class="sheet-group">
+          <div class="sheet-row sheet-action" id="btnChooseWall">Set Lockscreen Wallpaper</div>
+          <div class="sheet-row sheet-action" id="btnClearWall" style="color:#ff453a;">Remove Wallpaper</div>
+          <div class="sheet-row">
+            <span>Cloud Sync</span>
+            <span id="cloudSyncStatus" style="color:#8e8e93;font-size:14px;">Checking...</span>
+          </div>
+        </div>
+
+        <div class="sheet-header">API Peeks (Hold bottom-right corner)</div>
+        <div class="sheet-group" id="settingsApiList"></div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <input type="text" id="newApiName" class="sheet-input left" placeholder="Label (e.g. Pre-Show Pal)">
+          </div>
+          <div class="sheet-row">
+            <input type="url" id="newApiUrl" class="sheet-input left" placeholder="https://your-app.vercel.app/api/peek">
+          </div>
+          <div class="sheet-row sheet-action" id="btnAddApi">+ Add API Endpoint</div>
         </div>
       </div>
 
-      <div class="sheet-header">Passcode Input Mode (4 Digits)</div>
-      <div class="sheet-group">
-        <div class="sheet-row">
-          <span>MOABT Mode (2-Digit Letters)</span>
-          <input type="checkbox" id="chkMoabt" style="width:20px;height:20px;accent-color:#30d158;">
+      <!-- TAB 2: CUSTOM CARD TEXT -->
+      <div class="sheet-pane" id="paneCard">
+        <div class="sheet-header">Joker &amp; Format</div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <span>Joker (0000) Text</span>
+            <input type="text" id="jokerTextInput" class="sheet-input" value="Joker" placeholder="Joker" style="color:#fff;width:140px;">
+          </div>
+          <div class="sheet-row">
+            <span>Connector</span>
+            <input type="text" id="cardConnectorInput" class="sheet-input" value=" of " placeholder=" of " style="color:#fff;width:120px;">
+          </div>
         </div>
-        <div class="sheet-row">
-          <span>Joker (0000) Text</span>
-          <input type="text" id="jokerTextInput" class="sheet-input" value="Joker" placeholder="Joker" style="color:#fff;width:140px;">
-        </div>
+
+        <div class="sheet-header">Suits (1–4)</div>
+        <div class="sheet-group" id="customSuitsList"></div>
+
+        <div class="sheet-header">Values (01–13)</div>
+        <div class="sheet-group" id="customRanksList"></div>
       </div>
 
-      <div class="sheet-header">MOABT Words (A–Z via Keypad 21–94)</div>
-      <div class="sheet-group" id="moabtWordsList"></div>
+      <!-- TAB 3: MOABT MODE -->
+      <div class="sheet-pane" id="paneMoabt">
+        <div class="sheet-header">MOABT Mode</div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <span>Enable MOABT (2-Digit Letters)</span>
+            <input type="checkbox" id="chkMoabt" style="width:20px;height:20px;accent-color:#30d158;">
+          </div>
+        </div>
+        <div class="sheet-note">Tip: Hold <strong>2</strong> on the lockscreen to toggle MOABT Mode anytime. A period at the end (<strong>Enter Passcode.</strong>) means MOABT is active.</div>
 
-      <div class="sheet-header">Custom Card Text</div>
-      <div class="sheet-group">
-        <div class="sheet-row">
-          <span>Connector</span>
-          <input type="text" id="cardConnectorInput" class="sheet-input" value=" of " placeholder=" of " style="color:#fff;width:120px;">
-        </div>
-      </div>
-      <div class="sheet-group" id="customSuitsList"></div>
-      <div class="sheet-group" id="customRanksList"></div>
-
-      <div class="sheet-header">Prediction Format</div>
-      <div class="sheet-group">
-        <div class="sheet-row">
-          <span>Display Style</span>
-          <select id="styleSelect" class="sheet-select">
-            <option value="TEXT">Spelled Out</option>
-            <option value="EMOJI">Value + Emoji</option>
-            <option value="HACKER">Hacker Look</option>
-          </select>
-        </div>
-        <div class="sheet-row">
-          <span>Lookalikes</span>
-          <select id="leetSelect" class="sheet-select">
-            <option value="NONE">None</option>
-            <option value="SOME" selected>Some</option>
-            <option value="ALL">All</option>
-          </select>
-        </div>
-        <div class="sheet-row">
-          <span>Glitch Delay</span>
-          <select id="glitchDelaySelect" class="sheet-select">
-            <option value="0" selected>0s (Instant)</option>
-            <option value="1">1s</option>
-            <option value="2">2s</option>
-            <option value="3">3s</option>
-            <option value="5">5s</option>
-            <option value="8">8s</option>
-            <option value="10">10s</option>
-          </select>
-        </div>
-        <div class="sheet-row">
-          <span>Flood 50x + Broadcast</span>
-          <input type="checkbox" id="chkFlood" checked style="width:20px;height:20px;accent-color:#30d158;">
-        </div>
+        <div class="sheet-header">A–Z Word List (Keypad 21–94)</div>
+        <div class="sheet-group moabt-grid" id="moabtWordsList"></div>
       </div>
 
-      <div class="sheet-header">Custom Special Characters (Multiple = Cycles)</div>
-      <div class="sheet-group" id="customLeetList"></div>
-      <div class="sheet-group">
-        <div class="sheet-row">
-          <input type="text" id="newLeetChar" class="sheet-input left" placeholder="Letter (e.g. c)" maxlength="1" style="width:90px;">
-          <input type="text" id="newLeetSubs" class="sheet-input" placeholder="Chars (e.g. (,¢,<)" style="color:#fff;width:160px;">
+      <!-- TAB 4: LOOKALIKES -->
+      <div class="sheet-pane" id="paneLeet">
+        <div class="sheet-header">Replacement Strength</div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <span>Lookalikes</span>
+            <select id="leetSelect" class="sheet-select">
+              <option value="NONE">None</option>
+              <option value="SOME" selected>Some</option>
+              <option value="ALL">All</option>
+            </select>
+          </div>
         </div>
-        <div class="sheet-row sheet-action" id="btnAddLeet">+ Add / Update Letter</div>
-      </div>
 
-      <div class="sheet-header">API Peeks (Hold bottom-right corner on Lockscreen)</div>
-      <div class="sheet-group" id="settingsApiList"></div>
-
-      <div class="sheet-group">
-        <div class="sheet-row">
-          <input type="text" id="newApiName" class="sheet-input left" placeholder="Label (e.g. Pre-Show Pal)">
+        <div class="sheet-header">Custom Characters (Multiple = Cycles)</div>
+        <div class="sheet-group" id="customLeetList"></div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <input type="text" id="newLeetChar" class="sheet-input left" placeholder="Letter (e.g. c)" maxlength="1" style="width:110px;">
+            <input type="text" id="newLeetSubs" class="sheet-input" placeholder="Chars (e.g. (,¢,<)" style="color:#fff;width:160px;">
+          </div>
+          <div class="sheet-row sheet-action" id="btnAddLeet">+ Add / Update Letter</div>
         </div>
-        <div class="sheet-row">
-          <input type="url" id="newApiUrl" class="sheet-input left" placeholder="https://your-app.vercel.app/api/peek">
-        </div>
-        <div class="sheet-row sheet-action" id="btnAddApi">+ Add API Endpoint</div>
       </div>
     </div>
   </div>
@@ -1275,6 +1364,7 @@
         }
 
         let zeroHoldTimer = null;
+        let twoHoldTimer = null;
         b.addEventListener("pointerdown", e => {
           e.preventDefault();
           b.classList.add("is-pressed");
@@ -1287,17 +1377,35 @@
                 digits = digits.slice(0, -1);
                 updateLockscreenUI();
               }
-              sendBleCommand("STOP");
+              sendCoreCommand("STOP");
               try {
                 if (window.AuraKit && AuraKit.haptics && typeof AuraKit.haptics.impact === "function") {
                   AuraKit.haptics.impact("medium");
                 }
               } catch (_) {}
             }, 600);
+          } else if (n === "2") {
+            twoHoldTimer = setTimeout(() => {
+              twoHoldTimer = null;
+              if (digits.endsWith("2")) {
+                digits = digits.slice(0, -1);
+              }
+              moabtMode = !moabtMode;
+              chkMoabt.checked = moabtMode;
+              localStorage.setItem("magic_moabt_mode", moabtMode ? "1" : "0");
+              saveSettingsToCloud();
+              updateLockscreenUI();
+              try {
+                if (window.AuraKit && AuraKit.haptics && typeof AuraKit.haptics.impact === "function") {
+                  AuraKit.haptics.impact("medium");
+                }
+              } catch (_) {}
+            }, 550);
           }
         });
         const rel = () => {
           clearTimeout(zeroHoldTimer);
+          clearTimeout(twoHoldTimer);
           setTimeout(() => b.classList.remove("is-pressed"), 110);
         };
         b.addEventListener("pointerup", rel);
@@ -1306,6 +1414,10 @@
 
         kp.appendChild(b);
       });
+    }
+
+    function getIdlePrompt() {
+      return moabtMode ? "Enter Passcode." : "Enter Passcode";
     }
 
     function updateLockscreenUI() {
@@ -1322,22 +1434,22 @@
       cancelBtn.textContent = digits.length > 0 ? "Delete" : "Cancel";
 
       if (digits.length === 0) {
-        lockPrompt.textContent = "Enter Passcode";
+        lockPrompt.textContent = getIdlePrompt();
         return;
       }
 
       // 0000 = Joker
       if (digits.startsWith("0")) {
-        lockPrompt.textContent = (digits === "0000") ? jokerText : "Enter Passcode";
+        lockPrompt.textContent = (digits === "0000") ? jokerText : getIdlePrompt();
         return;
       }
 
       if (moabtMode) {
         if (digits.length >= 2) {
           const letter = T9_MOABT_MAP[digits.slice(0, 2)];
-          lockPrompt.textContent = letter ? `${letter}: ${moabtWords[letter] || letter}` : "Enter Passcode";
+          lockPrompt.textContent = letter ? `${letter}: ${moabtWords[letter] || letter}` : getIdlePrompt();
         } else {
-          lockPrompt.textContent = "Enter Passcode";
+          lockPrompt.textContent = getIdlePrompt();
         }
         return;
       }
@@ -1345,14 +1457,14 @@
       // Card Mode (4 digits: Suit 1-4 + Rank 01-13 + 1 filler)
       if (digits.length === 1) {
         const s = customSuits[digits[0]];
-        lockPrompt.textContent = s ? s : "Enter Passcode";
+        lockPrompt.textContent = s ? s : getIdlePrompt();
       } else if (digits.length === 2) {
         const s = customSuits[digits[0]] || "";
-        lockPrompt.textContent = s ? `${digits[1]}_${cardConnector}${s}` : "Enter Passcode";
+        lockPrompt.textContent = s ? `${digits[1]}_${cardConnector}${s}` : getIdlePrompt();
       } else {
         const s = customSuits[digits[0]];
         const r = customRanks[digits.slice(1, 3)];
-        lockPrompt.textContent = (s && r) ? `${r}${cardConnector}${s}` : "Enter Passcode";
+        lockPrompt.textContent = (s && r) ? `${r}${cardConnector}${s}` : getIdlePrompt();
       }
     }
 
@@ -1999,20 +2111,31 @@
       return false;
     }
 
+    document.getElementById("btnOpenRealWifi").addEventListener("click", () => {
+      window.location.href = "App-Prefs:root=WIFI";
+    });
+
+    document.querySelectorAll("#settingsTabs .sheet-tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#settingsTabs .sheet-tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".sheet-pane").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        const pane = document.getElementById(btn.dataset.pane);
+        if (pane) pane.classList.add("active");
+      });
+    });
+
     function renderMoabtSettings() {
       const container = document.getElementById("moabtWordsList");
       if (!container) return;
       container.innerHTML = "";
       "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(letter => {
-        const row = document.createElement("div");
-        row.className = "sheet-row";
+        const cell = document.createElement("div");
+        cell.className = "moabt-cell";
         const code = Object.keys(T9_MOABT_MAP).find(k => T9_MOABT_MAP[k] === letter) || "";
-        row.innerHTML = `<span><strong>${letter}</strong> <span style="color:#8e8e93;font-size:13px;">(${code})</span></span>`;
+        cell.innerHTML = `<span><strong>${letter}</strong> <span style="color:#8e8e93;font-size:12px;">${code}</span></span>`;
         const inp = document.createElement("input");
         inp.type = "text";
-        inp.className = "sheet-input";
-        inp.style.color = "#fff";
-        inp.style.width = "160px";
         inp.value = moabtWords[letter] || "";
         inp.placeholder = letter;
         inp.addEventListener("change", () => {
@@ -2020,8 +2143,8 @@
           localStorage.setItem("magic_moabt_words", JSON.stringify(moabtWords));
           saveSettingsToCloud();
         });
-        row.appendChild(inp);
-        container.appendChild(row);
+        cell.appendChild(inp);
+        container.appendChild(cell);
       });
     }
 
@@ -2075,6 +2198,7 @@
     chkMoabt.addEventListener("change", () => {
       moabtMode = chkMoabt.checked;
       localStorage.setItem("magic_moabt_mode", moabtMode ? "1" : "0");
+      updateLockscreenUI();
       saveSettingsToCloud();
     });
     connModeSelect.addEventListener("change", () => {
@@ -2188,6 +2312,7 @@
     renderCustomCardSettings();
     renderCustomLeetSettings();
     buildKeypad();
+    updateLockscreenUI();
     loadSettingsFromCloud();
     refreshAllApis();
     setInterval(refreshAllApis, 5000);
