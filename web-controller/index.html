@@ -1703,35 +1703,41 @@
           sendCoreCommand(cmd);
         }
 
-        const totalMs = 1350;
-        const bwMs = 260;
+        const bwMs = 360;
+        const pauseMs = 950;
+        const morphMs = 2600;
+        const totalMs = bwMs + pauseMs + morphMs; // ~3.9s theatrical sequence
         const startTime = performance.now();
 
-        // Stage 1: Flash Black & White
+        // Stage 1: Punchy Black & White Flash
         wifiScreen.classList.add("glitch-bw-flash");
         hapticTap();
 
-        // Stage 2: Switch to Interference
+        // Stage 2: Eerie 1-second pause so the spectator notices something just happened
         setTimeout(() => {
           if (!wifiScreen.classList.contains("active")) return;
           wifiScreen.classList.remove("glitch-bw-flash");
-          wifiScreen.classList.add("glitching-screen");
-          runGlitchCanvas(totalMs - bwMs);
         }, bwMs);
+
+        // Stage 3: Escalating Interference + Cascading Row-by-Row Morph
+        setTimeout(() => {
+          if (!wifiScreen.classList.contains("active")) return;
+          wifiScreen.classList.add("glitching-screen");
+          runGlitchCanvas(morphMs);
+        }, bwMs + pauseMs);
 
         const nameEls = Array.from(wifiScreen.querySelectorAll(".wifi-name"));
         const originals = nameEls.map(el => el.textContent || "Wi-Fi");
 
-        // Stage 3: Each Wi-Fi row glitches and cascades into the prediction
         const scrambleInterval = setInterval(() => {
-          hapticTap();
           const elapsed = performance.now() - startTime;
-          if (elapsed < bwMs) return;
+          if (elapsed < bwMs + pauseMs) return;
 
-          const cascadeProgress = Math.min(1, (elapsed - bwMs) / (totalMs - bwMs));
+          hapticTap();
+          const cascadeProgress = Math.min(1, (elapsed - (bwMs + pauseMs)) / morphMs);
           nameEls.forEach((el, idx) => {
-            const rowStart = (idx / Math.max(1, nameEls.length)) * 0.45;
-            const rowEnd = rowStart + 0.52;
+            const rowStart = (idx / Math.max(1, nameEls.length)) * 0.55;
+            const rowEnd = rowStart + 0.42;
             if (cascadeProgress >= rowEnd) {
               el.textContent = `. ${getFormattedPrediction(idx)}`;
               el.classList.remove("wifi-row-glitch");
@@ -1741,7 +1747,7 @@
               el.classList.add("wifi-row-glitch");
             }
           });
-        }, 65);
+        }, 85);
 
         // Finalize: Snap cleanly into the hacked prediction networks
         setTimeout(() => {
