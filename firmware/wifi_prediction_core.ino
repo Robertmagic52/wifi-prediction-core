@@ -88,6 +88,8 @@ int ssidCount = 0;
 int beaconIndex = 0;
 bool isBroadcasting = false;
 bool screenOn = true;
+uint8_t screenBrightness = 128;
+unsigned long lastBatDrawMs = 0;
 
 // Thread-safe BLE command queue (NimBLE runs on Core 0, loop() runs on Core 1)
 portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
@@ -154,11 +156,20 @@ void drawScreen() {
   M5.Display.setCursor(8, 8);
   if (isBroadcasting) {
     M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
-    M5.Display.printf("TX ACTIVE (%d SSIDs)", ssidCount);
+    M5.Display.printf("TX (%d)", ssidCount);
   } else {
     M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
-    M5.Display.print("WIFI: magic.hacker | BLE");
+    M5.Display.print("magic.hacker | BLE");
   }
+
+  // Battery Indicator (top-right)
+  int bat = M5.Power.getBatteryLevel();
+  bool chg = M5.Power.isCharging();
+  uint16_t batColor = (bat >= 50) ? TFT_GREEN : ((bat >= 20) ? TFT_YELLOW : TFT_RED);
+  M5.Display.setTextColor(batColor, TFT_BLACK);
+  M5.Display.setCursor(chg ? 236 : 254, 8);
+  M5.Display.printf(chg ? "+%d%%" : "%d%%", bat);
+  lastBatDrawMs = millis();
 
   M5.Display.drawFastHLine(0, 32, 320, TFT_DARKGREY);
 
@@ -322,6 +333,15 @@ void processBleCommand(String input) {
     scanRoomWifiAndNotify();
     return;
   }
+  if (input.startsWith("BRIGHT:") || input.startsWith("bright:")) {
+    int b = constrain(input.substring(7).toInt(), 10, 255);
+    screenBrightness = (uint8_t)b;
+    prefs.begin("hacker", false);
+    prefs.putUChar("bright", screenBrightness);
+    prefs.end();
+    if (screenOn) M5.Display.setBrightness(screenBrightness);
+    return;
+  }
   if (input.startsWith("LOCK:") || input.startsWith("lock:")) {
     int secs = input.substring(5).toInt();
     if (secs >= 1 && secs <= 30) {
@@ -432,7 +452,7 @@ void handlePhysicalButtons() {
   }
   if (M5.BtnC.wasDoubleClicked()) {
     screenOn = !screenOn;
-    M5.Display.setBrightness(screenOn ? 128 : 0);
+    M5.Display.setBrightness(screenOn ? screenBrightness : 0);
     if (screenOn) drawScreen();
     return;
   }
@@ -561,7 +581,9 @@ void setup() {
   prefs.begin("hacker", true);
   apSsid = prefs.getString("apSsid", DEFAULT_AP_SSID);
   apPass = prefs.getString("apPass", DEFAULT_AP_PASS);
+  screenBrightness = prefs.getUChar("bright", 128);
   prefs.end();
+  M5.Display.setBrightness(screenBrightness);
 
   // Use AP+STA mode so BOTH WiFi.scanNetworks() and raw AP beacon TX work
   WiFi.mode(WIFI_AP_STA);
@@ -609,6 +631,10 @@ void loop() {
   }
 
   handlePhysicalButtons();
+
+  if (screenOn && !pendingCardLock && (millis() - lastBatDrawMs > 30000)) {
+    drawScreen();
+  }
 
   // Transmit 1 beacon per tick so buttons stay responsive at 2ms cadence
   if (isBroadcasting && ssidCount > 0) {
