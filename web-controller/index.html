@@ -1710,6 +1710,28 @@
     });
 
     // ================= FAKE iOS 26 WI-FI SCREEN =================
+    function setCurrentConnectedWifi(name) {
+      if (!name || isGlitched) return;
+      apSsid = name;
+      apSsidInput.value = name;
+      document.getElementById("connectedWifiName").textContent = name;
+      localStorage.setItem("magic_ap_ssid", name);
+      hapticTap();
+      saveSettingsToCloud();
+    }
+
+    function bindInfoTap(rowEl, ssidName) {
+      const icons = rowEl.querySelector(".wifi-icons");
+      const infoSvg = icons && icons.lastElementChild;
+      if (infoSvg) {
+        infoSvg.style.cursor = "pointer";
+        infoSvg.addEventListener("click", e => {
+          e.stopPropagation();
+          setCurrentConnectedWifi(ssidName);
+        });
+      }
+    }
+
     function renderWifiRows(knownName, othersList) {
       knownNetworkCard.innerHTML = `
         <div class="ios26-row">
@@ -1721,6 +1743,7 @@
         </div>
       `;
       knownNetworkCard.querySelector(".wifi-name").textContent = knownName;
+      bindInfoTap(knownNetworkCard, knownName);
 
       otherNetworksList.innerHTML = "";
       othersList.forEach(name => {
@@ -1734,6 +1757,7 @@
           <div class="wifi-icons">${ICONS_HTML}</div>
         `;
         row.querySelector(".wifi-name").textContent = name;
+        bindInfoTap(row, name);
         otherNetworksList.appendChild(row);
       });
 
