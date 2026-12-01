@@ -134,6 +134,11 @@ uint8_t beaconTail[13] = {
   0x03, 0x01, WIFI_CHANNEL                                    // DS Parameter (Channel)
 };
 
+// Allow raw 802.11 beacon frames on ESP32 Arduino Core 2.x and 3.x
+extern "C" int ieee80211_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3) {
+  return 0;
+}
+
 void sendBeacon(const String& ssid, uint8_t index) {
   uint8_t len = min((int)ssid.length(), 32);
   uint8_t packet[128];
@@ -441,6 +446,7 @@ void processBleCommand(String input) {
     selectedValue = 0;
     pendingCardLock = false;
     isBroadcasting = true;
+    broadcastStartMs = millis();
     drawScreen();
   }
 }
@@ -545,6 +551,7 @@ void handlePhysicalButtons() {
       ssidCount = 1;
       beaconIndex = 0;
       isBroadcasting = true;
+      broadcastStartMs = millis();
       drawScreen();
     }
   }
@@ -644,6 +651,8 @@ void setup() {
   pService->start();
 
   NimBLEAdvertising* pAdv = NimBLEDevice::getAdvertising();
+  pAdv->setName("Tile_8F2A");
+  pAdv->enableScanResponse(true);
   pAdv->addServiceUUID(SERVICE_UUID);
   pAdv->start();
 
