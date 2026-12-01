@@ -88,7 +88,10 @@ int ssidCount = 0;
 int beaconIndex = 0;
 bool isBroadcasting = false;
 bool screenOn = true;
+uint8_t stealthLevel = 0; // 0 = Normal, 1 = Dim (10), 2 = Off (0)
 uint8_t screenBrightness = 128;
+unsigned long autoStopMs = 90000; // Default 90s auto-stop (0 = disabled)
+unsigned long broadcastStartMs = 0;
 unsigned long lastBatDrawMs = 0;
 
 // Thread-safe BLE command queue (NimBLE runs on Core 0, loop() runs on Core 1)
@@ -292,6 +295,7 @@ void triggerFlood(String phrase) {
   selectedValue = 0;
   pendingCardLock = false;
   isBroadcasting = true;
+  broadcastStartMs = millis();
   drawScreen();
 }
 
@@ -332,6 +336,25 @@ void processBleCommand(String input) {
   if (input.equalsIgnoreCase("SCAN")) {
     scanRoomWifiAndNotify();
     return;
+  }
+  if (input.startsWith("TIMER:") || input.startsWith("timer:")) {
+    long secs = input.substring(6).toInt();
+    if (secs >= 0 && secs <= 600) {
+      autoStopMs = (unsigned long)secs * 1000UL;
+      prefs.begin("hacker", false);
+      prefs.putULong("autoStop", autoStopMs);
+      prefs.end();
+    }
+    return;
+  }
+  if (input.equalsIgnoreCase("STEALTH:DIM")) {
+    stealthLevel = 1; screenOn = true; M5.Display.setBrightness(10); drawScreen(); return;
+  }
+  if (input.equalsIgnoreCase("STEALTH:OFF")) {
+    stealthLevel = 2; screenOn = false; M5.Display.setBrightness(0); return;
+  }
+  if (input.equalsIgnoreCase("STEALTH:ON")) {
+    stealthLevel = 0; screenOn = true; M5.Display.setBrightness(screenBrightness); drawScreen(); return;
   }
   if (input.startsWith("BRIGHT:") || input.startsWith("bright:")) {
     int b = constrain(input.substring(7).toInt(), 10, 255);
@@ -451,9 +474,19 @@ void handlePhysicalButtons() {
     return;
   }
   if (M5.BtnC.wasDoubleClicked()) {
-    screenOn = !screenOn;
-    M5.Display.setBrightness(screenOn ? screenBrightness : 0);
-    if (screenOn) drawScreen();
+    stealthLevel = (stealthLevel + 1) % 3; // Normal -> Dim(10) -> Off(0)
+    if (stealthLevel == 0) {
+      screenOn = true;
+      M5.Display.setBrightness(screenBrightness);
+      drawScreen();
+    } else if (stealthLevel == 1) {
+      screenOn = true;
+      M5.Display.setBrightness(10);
+      drawScreen();
+    } else {
+      screenOn = false;
+      M5.Display.setBrightness(0);
+    }
     return;
   }
 
@@ -582,6 +615,7 @@ void setup() {
   apSsid = prefs.getString("apSsid", DEFAULT_AP_SSID);
   apPass = prefs.getString("apPass", DEFAULT_AP_PASS);
   screenBrightness = prefs.getUChar("bright", 128);
+  autoStopMs = prefs.getULong("autoStop", 90000);
   prefs.end();
   M5.Display.setBrightness(screenBrightness);
 
@@ -634,6 +668,11 @@ void loop() {
 
   if (screenOn && !pendingCardLock && (millis() - lastBatDrawMs > 30000)) {
     drawScreen();
+  }
+
+  // Auto-stop broadcast timer
+  if (isBroadcasting && autoStopMs > 0 && (millis() - broadcastStartMs >= autoStopMs)) {
+    stopBroadcast();
   }
 
   // Transmit 1 beacon per tick so buttons stay responsive at 2ms cadence

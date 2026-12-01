@@ -882,9 +882,21 @@
             <input type="checkbox" id="chkFlood" checked style="width:20px;height:20px;accent-color:#30d158;">
           </div>
           <div class="sheet-row">
+            <span>Auto-Stop Broadcast</span>
+            <select id="autoStopSelect" class="sheet-select">
+              <option value="0">Never (Manual Stop)</option>
+              <option value="30">30s</option>
+              <option value="60">60s</option>
+              <option value="90" selected>90s</option>
+              <option value="120">2m</option>
+              <option value="180">3m</option>
+            </select>
+          </div>
+          <div class="sheet-row">
             <span>Core Brightness</span>
             <input type="range" id="brightnessSlider" min="10" max="255" value="128" style="width:130px;accent-color:#0a84ff;">
           </div>
+          <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
         </div>
 
         <div class="sheet-header">Lockscreen &amp; Sync</div>
@@ -2315,6 +2327,19 @@
     renderMoabtSettings();
     renderCustomCardSettings();
     renderCustomLeetSettings();
+    const autoStopSelect = document.getElementById("autoStopSelect");
+    const savedAutoStop = localStorage.getItem("magic_auto_stop");
+    if (savedAutoStop !== null) autoStopSelect.value = savedAutoStop;
+    autoStopSelect.addEventListener("change", () => {
+      localStorage.setItem("magic_auto_stop", autoStopSelect.value);
+      sendCoreCommand("TIMER:" + autoStopSelect.value);
+      saveSettingsToCloud();
+    });
+
+    document.getElementById("btnStealthDim").addEventListener("click", () => {
+      sendCoreCommand("STEALTH:DIM");
+    });
+
     const brightnessSlider = document.getElementById("brightnessSlider");
     const savedBright = localStorage.getItem("magic_brightness");
     if (savedBright) brightnessSlider.value = savedBright;
