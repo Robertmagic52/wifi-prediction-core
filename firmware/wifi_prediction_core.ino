@@ -129,9 +129,18 @@ uint8_t beaconHeader[38] = {
   0x00, 0x00                          // Tag 0 (SSID), Length placeholder
 };
 
-uint8_t beaconTail[13] = {
+uint8_t beaconTail[35] = {
   0x01, 0x08, 0x82, 0x84, 0x8b, 0x96, 0x24, 0x30, 0x48, 0x6c, // Supported Rates
-  0x03, 0x01, WIFI_CHANNEL                                    // DS Parameter (Channel)
+  0x03, 0x01, WIFI_CHANNEL,                                   // DS Parameter (Channel)
+  // WPA2-PSK (AES/CCMP) RSN IE so iOS shows a clean password-protected lock icon
+  0x30, 0x14,                                                 // Tag 48 (RSN), Length 20
+  0x01, 0x00,                                                 // RSN Version 1
+  0x00, 0x0f, 0xac, 0x04,                                     // Group Cipher: AES-CCMP
+  0x01, 0x00,                                                 // Pairwise Cipher Count: 1
+  0x00, 0x0f, 0xac, 0x04,                                     // Pairwise Cipher: AES-CCMP
+  0x01, 0x00,                                                 // AKM Count: 1
+  0x00, 0x0f, 0xac, 0x02,                                     // AKM: PSK (Password)
+  0x00, 0x00                                                  // RSN Capabilities
 };
 
 // Allow raw 802.11 beacon frames on ESP32 Arduino Core 2.x and 3.x
@@ -149,9 +158,9 @@ void sendBeacon(const String& ssid, uint8_t index) {
   packet[37] = len;
 
   memcpy(packet + 38, ssid.c_str(), len);
-  memcpy(packet + 38 + len, beaconTail, 13);
+  memcpy(packet + 38 + len, beaconTail, sizeof(beaconTail));
 
-  esp_wifi_80211_tx(WIFI_IF_AP, packet, 38 + len + 13, false);
+  esp_wifi_80211_tx(WIFI_IF_AP, packet, 38 + len + sizeof(beaconTail), false);
 }
 
 void drawScreen() {
