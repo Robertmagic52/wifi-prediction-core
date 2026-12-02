@@ -1711,11 +1711,23 @@
 
     // ================= FAKE iOS 26 WI-FI SCREEN =================
     function setCurrentConnectedWifi(name) {
-      if (!name || isGlitched) return;
+      if (!name || isGlitched || name === apSsid) return;
+      const prevConnected = apSsid;
+      const prevKnown = knownNetwork;
+
       apSsid = name;
+      knownNetwork = prevConnected;
+
+      // Remove the newly connected network from Other Networks, and keep old Known Network in the list
+      roomNetworks = roomNetworks.filter(n => n !== name && n !== prevConnected);
+      if (prevKnown && prevKnown !== name && prevKnown !== prevConnected && !roomNetworks.includes(prevKnown)) {
+        roomNetworks.unshift(prevKnown);
+      }
+
       apSsidInput.value = name;
       document.getElementById("connectedWifiName").textContent = name;
       localStorage.setItem("magic_ap_ssid", name);
+      renderWifiRows(knownNetwork, roomNetworks);
       hapticTap();
       saveSettingsToCloud();
     }
