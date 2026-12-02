@@ -852,6 +852,7 @@
             <input type="text" id="apSsidInput" class="sheet-input" value="WIFI" placeholder="WIFI" maxlength="31" style="color:#fff;width:140px;">
           </div>
           <div class="sheet-row sheet-action" id="btnSaveApSsid">Save &amp; Restart Device Wi-Fi</div>
+          <div class="sheet-row sheet-action" id="btnSwitchToLocal">Switch to Local (http://magic.hacker)</div>
           <div class="sheet-row sheet-action" id="btnTestLocal">Test Local Server (magic.hacker)</div>
           <div class="sheet-row sheet-action" id="btnBleConnect">Connect M5Stack Core (BLE)</div>
           <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
@@ -2317,6 +2318,10 @@
       cardConnector = cardConnectorInput.value;
       localStorage.setItem("magic_card_connector", cardConnector);
       saveSettingsToCloud();
+    });
+
+    document.getElementById("btnSwitchToLocal").addEventListener("click", () => {
+      window.location.href = "http://magic.hacker/";
     });
 
     document.getElementById("btnTestLocal").addEventListener("click", async () => {
