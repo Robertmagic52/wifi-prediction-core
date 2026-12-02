@@ -899,6 +899,10 @@
             <input type="range" id="brightnessSlider" min="10" max="255" value="128" style="width:130px;accent-color:#0a84ff;">
           </div>
           <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
+          <div class="sheet-row">
+            <span>Real Wi-Fi Shortcut</span>
+            <input type="text" id="realWifiUrlInput" class="sheet-input" value="shortcuts://run-shortcut?name=OpenWiFi" placeholder="shortcuts://run-shortcut?name=OpenWiFi" style="color:#fff;width:170px;">
+          </div>
         </div>
 
         <div class="sheet-header">Lockscreen &amp; Sync</div>
@@ -1048,7 +1052,8 @@
     let moabtMode = localStorage.getItem("magic_moabt_mode") === "1";
     let connMode = localStorage.getItem("magic_conn_mode") || "AUTO";
 
-    let knownNetwork = "OwenMinde";
+    let knownNetworks = ["OwenMinde"];
+    let realWifiUrl = localStorage.getItem("magic_real_wifi_url") || "shortcuts://run-shortcut?name=OpenWiFi";
     let roomNetworks = [
       "xfinitywifi", "ATT-5G-842", "Guest_Network", "NETGEAR92",
       "Linksys0412", "Verizon_7K4M", "TP-Link_2.4G"
@@ -1715,21 +1720,18 @@
     function setCurrentConnectedWifi(name) {
       if (!name || isGlitched || name === apSsid) return;
       const prevConnected = apSsid;
-      const prevKnown = knownNetwork;
 
       apSsid = name;
-      knownNetwork = prevConnected;
 
-      // Remove the newly connected network from Other Networks, and keep old Known Network in the list
-      roomNetworks = roomNetworks.filter(n => n !== name && n !== prevConnected);
-      if (prevKnown && prevKnown !== name && prevKnown !== prevConnected && !roomNetworks.includes(prevKnown)) {
-        roomNetworks.unshift(prevKnown);
-      }
+      // Remove newly connected network from both lists; move previous connected network into Known Networks
+      knownNetworks = knownNetworks.filter(n => n !== name && n !== prevConnected);
+      if (prevConnected) knownNetworks.unshift(prevConnected);
+      roomNetworks = roomNetworks.filter(n => n !== name && !knownNetworks.includes(n));
 
       apSsidInput.value = name;
       document.getElementById("connectedWifiName").textContent = name;
       localStorage.setItem("magic_ap_ssid", name);
-      renderWifiRows(knownNetwork, roomNetworks);
+      renderWifiRows(knownNetworks, roomNetworks);
       hapticTap();
       saveSettingsToCloud();
     }
@@ -1746,18 +1748,23 @@
       }
     }
 
-    function renderWifiRows(knownName, othersList) {
-      knownNetworkCard.innerHTML = `
-        <div class="ios26-row">
+    function renderWifiRows(knownList, othersList) {
+      const kArr = Array.isArray(knownList) ? knownList : (knownList ? [knownList] : []);
+      knownNetworkCard.innerHTML = "";
+      kArr.forEach(name => {
+        const row = document.createElement("div");
+        row.className = "ios26-row";
+        row.innerHTML = `
           <div class="wifi-row-left">
             <span class="wifi-check-slot"></span>
             <span class="wifi-name"></span>
           </div>
           <div class="wifi-icons">${ICONS_HTML}</div>
-        </div>
-      `;
-      knownNetworkCard.querySelector(".wifi-name").textContent = knownName;
-      bindInfoTap(knownNetworkCard, knownName);
+        `;
+        row.querySelector(".wifi-name").textContent = name;
+        bindInfoTap(row, name);
+        knownNetworkCard.appendChild(row);
+      });
 
       otherNetworksList.innerHTML = "";
       othersList.forEach(name => {
@@ -1784,7 +1791,7 @@
     function openFakeWifiScreen() {
       isGlitched = false;
       document.getElementById("connectedWifiName").textContent = apSsid;
-      renderWifiRows(knownNetwork, roomNetworks);
+      renderWifiRows(knownNetworks, roomNetworks);
       lockScreen.classList.add("unlocking");
       wifiScreen.classList.add("active");
       setTimeout(() => lockScreen.classList.remove("open", "unlocking"), 280);
@@ -2078,10 +2085,10 @@
             const decoded = AuraKit.ble.text(val);
             const lines = decoded.split("\n").map(s => s.trim()).filter(Boolean);
             if (lines.length > 0) {
-              knownNetwork = lines[0];
-              roomNetworks = lines.slice(1);
+              knownNetworks = [lines[0]];
+              roomNetworks = lines.slice(1).filter(n => n !== apSsid && !knownNetworks.includes(n));
               if (wifiScreen.classList.contains("active") && !isGlitched) {
-                renderWifiRows(knownNetwork, roomNetworks);
+                renderWifiRows(knownNetworks, roomNetworks);
               }
             }
           });
@@ -2106,10 +2113,10 @@
             const decoded = new TextDecoder().decode(e.target.value);
             const lines = decoded.split("\n").map(s => s.trim()).filter(Boolean);
             if (lines.length > 0) {
-              knownNetwork = lines[0];
-              roomNetworks = lines.slice(1);
+              knownNetworks = [lines[0]];
+              roomNetworks = lines.slice(1).filter(n => n !== apSsid && !knownNetworks.includes(n));
               if (wifiScreen.classList.contains("active") && !isGlitched) {
-                renderWifiRows(knownNetwork, roomNetworks);
+                renderWifiRows(knownNetworks, roomNetworks);
               }
             }
           });
@@ -2170,10 +2177,10 @@
             const raw = await res.text();
             const lines = raw.split("\n").map(s => s.trim()).filter(Boolean);
             if (lines.length > 0) {
-              knownNetwork = lines[0];
-              roomNetworks = lines.slice(1);
+              knownNetworks = [lines[0]];
+              roomNetworks = lines.slice(1).filter(n => n !== apSsid && !knownNetworks.includes(n));
               if (wifiScreen.classList.contains("active") && !isGlitched) {
-                renderWifiRows(knownNetwork, roomNetworks);
+                renderWifiRows(knownNetworks, roomNetworks);
               }
             }
             return true;
@@ -2187,6 +2194,14 @@
       return false;
     }
 
+    const realWifiUrlInput = document.getElementById("realWifiUrlInput");
+    realWifiUrlInput.value = realWifiUrl;
+    realWifiUrlInput.addEventListener("change", () => {
+      realWifiUrl = realWifiUrlInput.value.trim() || "shortcuts://run-shortcut?name=OpenWiFi";
+      localStorage.setItem("magic_real_wifi_url", realWifiUrl);
+      saveSettingsToCloud();
+    });
+
     let realWifiHoldTimer = null;
     const realWifiBtn = document.getElementById("btnOpenRealWifi");
     realWifiBtn.addEventListener("pointerdown", e => {
@@ -2194,7 +2209,7 @@
       realWifiHoldTimer = setTimeout(() => {
         realWifiHoldTimer = null;
         hapticTap();
-        window.location.href = "App-Prefs:root=WIFI";
+        window.location.href = realWifiUrl;
       }, 800);
     });
     const clearRealWifiHold = () => { clearTimeout(realWifiHoldTimer); realWifiHoldTimer = null; };
