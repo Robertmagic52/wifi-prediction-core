@@ -774,7 +774,7 @@
         </div>
         <div class="ios26-hero-sep"></div>
         <div class="ios26-row">
-          <span id="btnOpenRealWifi" style="cursor:pointer;">Wi-Fi</span>
+          <span>Wi-Fi</span>
           <div class="ios26-toggle"></div>
         </div>
         <div class="ios26-row">
@@ -900,10 +900,6 @@
             <input type="range" id="brightnessSlider" min="10" max="255" value="128" style="width:130px;accent-color:#0a84ff;">
           </div>
           <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
-          <div class="sheet-row">
-            <span>Real Wi-Fi Shortcut</span>
-            <input type="text" id="realWifiUrlInput" class="sheet-input" value="shortcuts://run-shortcut?name=OpenWiFi" placeholder="shortcuts://run-shortcut?name=OpenWiFi" style="color:#fff;width:170px;">
-          </div>
         </div>
 
         <div class="sheet-header">Lockscreen &amp; Sync</div>
@@ -1054,7 +1050,6 @@
     let connMode = localStorage.getItem("magic_conn_mode") || "AUTO";
 
     let knownNetworks = ["OwenMinde"];
-    let realWifiUrl = localStorage.getItem("magic_real_wifi_url") || "shortcuts://run-shortcut?name=OpenWiFi";
     let roomNetworks = [
       "xfinitywifi", "ATT-5G-842", "Guest_Network", "NETGEAR92",
       "Linksys0412", "Verizon_7K4M", "TP-Link_2.4G"
@@ -2194,29 +2189,6 @@
       }
       return false;
     }
-
-    const realWifiUrlInput = document.getElementById("realWifiUrlInput");
-    realWifiUrlInput.value = realWifiUrl;
-    realWifiUrlInput.addEventListener("change", () => {
-      realWifiUrl = realWifiUrlInput.value.trim() || "shortcuts://run-shortcut?name=OpenWiFi";
-      localStorage.setItem("magic_real_wifi_url", realWifiUrl);
-      saveSettingsToCloud();
-    });
-
-    let realWifiHoldTimer = null;
-    const realWifiBtn = document.getElementById("btnOpenRealWifi");
-    realWifiBtn.addEventListener("pointerdown", e => {
-      e.preventDefault();
-      realWifiHoldTimer = setTimeout(() => {
-        realWifiHoldTimer = null;
-        hapticTap();
-        window.location.href = realWifiUrl;
-      }, 800);
-    });
-    const clearRealWifiHold = () => { clearTimeout(realWifiHoldTimer); realWifiHoldTimer = null; };
-    realWifiBtn.addEventListener("pointerup", clearRealWifiHold);
-    realWifiBtn.addEventListener("pointercancel", clearRealWifiHold);
-    realWifiBtn.addEventListener("pointerleave", clearRealWifiHold);
 
     document.querySelectorAll("#settingsTabs .sheet-tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
