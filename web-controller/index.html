@@ -647,7 +647,7 @@
     }
     .sheet-tabs {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       gap: 4px;
       background: #1c1c1e;
       padding: 4px;
@@ -658,9 +658,9 @@
       background: transparent;
       border: 0;
       color: var(--ios-muted);
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
-      padding: 8px 4px;
+      padding: 8px 2px;
       border-radius: 9px;
       cursor: pointer;
       transition: background 0.15s ease, color 0.15s ease;
@@ -832,6 +832,7 @@
       <button type="button" class="sheet-tab-btn" data-pane="paneCard">Cards</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneMoabt">MOABT</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneLeet">Lookalikes</button>
+      <button type="button" class="sheet-tab-btn" data-pane="paneTutorial">Tutorial</button>
     </div>
 
     <div class="sheet-body">
@@ -983,6 +984,45 @@
             <input type="text" id="newLeetSubs" class="sheet-input" placeholder="Chars (e.g. (,¢,<)" style="color:#fff;width:160px;">
           </div>
           <div class="sheet-row sheet-action" id="btnAddLeet">+ Add / Update Letter</div>
+        </div>
+      </div>
+
+      <!-- TAB 5: TUTORIAL -->
+      <div class="sheet-pane" id="paneTutorial">
+        <div class="sheet-header">1 · Lockscreen Input (4 Digits)</div>
+        <div class="sheet-group">
+          <div class="sheet-row"><span><strong>Card Mode</strong></span><span style="color:#8e8e93;font-size:13px;">Suit (1–4) + Rank (01–13) + 1 filler</span></div>
+          <div class="sheet-row"><span><strong>Suits (CHaSeD)</strong></span><span style="color:#8e8e93;font-size:13px;">1=Clubs · 2=Hearts · 3=Spades · 4=Diamonds</span></div>
+          <div class="sheet-row"><span><strong>Joker</strong></span><span style="color:#8e8e93;font-size:13px;">Enter 0000</span></div>
+          <div class="sheet-row"><span><strong>Free Word Input</strong></span><span style="color:#8e8e93;font-size:13px;">Tap "Enter Passcode" to type any word</span></div>
+          <div class="sheet-row"><span><strong>Stop Broadcast</strong></span><span style="color:#8e8e93;font-size:13px;">Hold 0 on lockscreen</span></div>
+          <div class="sheet-row"><span><strong>Open Settings / API Peek</strong></span><span style="color:#8e8e93;font-size:13px;">Hold bottom-left / bottom-right corner</span></div>
+        </div>
+
+        <div class="sheet-header">2 · MOABT Mode</div>
+        <div class="sheet-group">
+          <div class="sheet-row"><span><strong>Quick Toggle</strong></span><span style="color:#8e8e93;font-size:13px;">Hold 2 on lockscreen (0.55s)</span></div>
+          <div class="sheet-row"><span><strong>Active Indicator</strong></span><span style="color:#8e8e93;font-size:13px;">Period at end: "Enter Passcode."</span></div>
+          <div class="sheet-row"><span><strong>Entering a Letter</strong></span><span style="color:#8e8e93;font-size:13px;">2-digit keypad (e.g. 22=B) + 2 filler</span></div>
+        </div>
+
+        <div class="sheet-header">3 · Fake Wi-Fi &amp; Glitch</div>
+        <div class="sheet-group">
+          <div class="sheet-row"><span><strong>Trigger Glitch</strong></span><span style="color:#8e8e93;font-size:13px;">Tap big blue Wi-Fi icon (or Volume Up)</span></div>
+          <div class="sheet-row"><span><strong>Swap Connected Wi-Fi</strong></span><span style="color:#8e8e93;font-size:13px;">Tap (i) next to any network in list</span></div>
+          <div class="sheet-row"><span><strong>Reset to Lockscreen</strong></span><span style="color:#8e8e93;font-size:13px;">Tap top-left Back (&lt;) button</span></div>
+        </div>
+
+        <div class="sheet-header">4 · Connecting to M5Stack Core</div>
+        <div class="sheet-group">
+          <div class="sheet-row"><span><strong>Offline Local Wi-Fi</strong></span><span style="color:#8e8e93;font-size:13px;">Join WIFI (Shinlim1) → http://magic.hacker</span></div>
+          <div class="sheet-row"><span><strong>Bluetooth (Aura)</strong></span><span style="color:#8e8e93;font-size:13px;">Tap Connect M5Stack Core (BLE)</span></div>
+        </div>
+
+        <div class="sheet-header">5 · Core Physical Buttons (Pocket)</div>
+        <div class="sheet-group">
+          <div class="sheet-row"><span><strong>Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Next Suit / +5 / +1 (Hold = subtract)</span></div>
+          <div class="sheet-row"><span><strong>Double-Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Clear / Stop TX / Stealth Dim (On→Dim→Off)</span></div>
         </div>
       </div>
     </div>
