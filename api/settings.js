@@ -3,11 +3,11 @@ const { MongoClient } = require("mongodb");
 let cachedClient = null;
 
 async function getCollection() {
-  const uri = process.env.MONGODB_URI;
+  const uri = process.env.MONGODB_URI || process.env.MONGO_URI || process.env.DATABASE_URL;
   if (!uri) return null;
 
   if (!cachedClient) {
-    const client = new MongoClient(uri);
+    const client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
     await client.connect();
     cachedClient = client;
   }

@@ -1180,6 +1180,17 @@
         moabtWords,
         customLeetMap,
         savedApis,
+        autoStop: localStorage.getItem("magic_auto_stop") || "90",
+        brightness: localStorage.getItem("magic_brightness") || "128",
+        promo: {
+          ssid: localStorage.getItem("magic_promo_ssid") || "Robert Dolan Magic",
+          name: localStorage.getItem("magic_promo_name") || "Robert Dolan",
+          bio: localStorage.getItem("magic_promo_bio") || "Close-Up Magician & Mentalist",
+          social: localStorage.getItem("magic_promo_social") || "@robertmagic",
+          web: localStorage.getItem("magic_promo_web") || "robertdolanmagic.com",
+          phone: localStorage.getItem("magic_promo_phone") || "",
+          email: localStorage.getItem("magic_promo_email") || ""
+        },
         wallpaper: localStorage.getItem("magic_lock_wallpaper") || ""
       };
     }
@@ -1247,6 +1258,23 @@
         localStorage.setItem("magic_saved_apis", JSON.stringify(savedApis));
         renderSettingsApis();
         refreshAllApis();
+      }
+      if (s.autoStop !== undefined) {
+        localStorage.setItem("magic_auto_stop", String(s.autoStop));
+        const el = document.getElementById("autoStopSelect"); if (el) el.value = String(s.autoStop);
+      }
+      if (s.brightness !== undefined) {
+        localStorage.setItem("magic_brightness", String(s.brightness));
+        const el = document.getElementById("brightnessSlider"); if (el) el.value = String(s.brightness);
+      }
+      if (s.promo && typeof s.promo === "object") {
+        const map = { ssid: "promoSsidIn", name: "promoNameIn", bio: "promoBioIn", social: "promoSocialIn", web: "promoWebIn", phone: "promoPhoneIn", email: "promoEmailIn" };
+        Object.keys(map).forEach(k => {
+          if (s.promo[k] !== undefined) {
+            localStorage.setItem("magic_promo_" + k, s.promo[k]);
+            const el = document.getElementById(map[k]); if (el) el.value = s.promo[k];
+          }
+        });
       }
       if (typeof s.wallpaper === "string") {
         if (s.wallpaper) {
