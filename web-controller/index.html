@@ -918,20 +918,26 @@
             <input type="text" id="promoBioIn" class="sheet-input" value="Close-Up Magician &amp; Mentalist" style="color:#fff;width:170px;">
           </div>
           <div class="sheet-row">
-            <span>Social Handle</span>
-            <input type="text" id="promoSocialIn" class="sheet-input" value="@robertmagic" style="color:#fff;width:170px;">
+            <input type="text" id="promoSocialLblIn" class="sheet-input left" value="Robert's Socials" style="width:125px;color:#8e8e93;">
+            <input type="text" id="promoSocialIn" class="sheet-input" value="@robertmagic" style="color:#fff;width:165px;">
           </div>
           <div class="sheet-row">
-            <span>Website</span>
-            <input type="text" id="promoWebIn" class="sheet-input" value="robertdolanmagic.com" style="color:#fff;width:170px;">
+            <input type="text" id="promoWebLblIn" class="sheet-input left" value="Robert's Website" style="width:125px;color:#8e8e93;">
+            <input type="text" id="promoWebIn" class="sheet-input" value="robertdolanmagic.com" style="color:#fff;width:165px;">
           </div>
           <div class="sheet-row">
-            <span>Phone</span>
-            <input type="tel" id="promoPhoneIn" class="sheet-input" placeholder="(555) 123-4567" style="color:#fff;width:170px;">
+            <input type="text" id="promoPhoneLblIn" class="sheet-input left" value="Phone" style="width:125px;color:#8e8e93;">
+            <input type="tel" id="promoPhoneIn" class="sheet-input" placeholder="(555) 123-4567" style="color:#fff;width:165px;">
           </div>
           <div class="sheet-row">
-            <span>Email</span>
-            <input type="email" id="promoEmailIn" class="sheet-input" placeholder="you@domain.com" style="color:#fff;width:170px;">
+            <input type="text" id="promoEmailLblIn" class="sheet-input left" value="Email" style="width:125px;color:#8e8e93;">
+            <input type="email" id="promoEmailIn" class="sheet-input" placeholder="you@domain.com" style="color:#fff;width:165px;">
+          </div>
+          <input type="file" id="promoVcfFile" accept=".vcf,text/vcard" style="display:none;">
+          <div class="sheet-row sheet-action" id="btnUploadVcf">Upload Custom .vcf Contact Card</div>
+          <div class="sheet-row" id="promoVcfRow" style="display:none;">
+            <span id="promoVcfStatus" style="color:#30d158;font-size:13px;">Custom .vcf loaded ✓</span>
+            <span id="btnClearVcf" style="color:#ff453a;font-size:14px;cursor:pointer;">Remove</span>
           </div>
           <div class="sheet-row sheet-action" id="btnPreviewPromo">Preview Promo Card</div>
           <div class="sheet-row sheet-action" id="btnSavePromo">Save Promo Card to Core</div>
@@ -2612,12 +2618,49 @@
       ["promoSocialIn", "magic_promo_social", "@robertmagic"],
       ["promoWebIn", "magic_promo_web", "robertdolanmagic.com"],
       ["promoPhoneIn", "magic_promo_phone", ""],
-      ["promoEmailIn", "magic_promo_email", ""]
+      ["promoEmailIn", "magic_promo_email", ""],
+      ["promoSocialLblIn", "magic_promo_social_lbl", "Robert's Socials"],
+      ["promoWebLblIn", "magic_promo_web_lbl", "Robert's Website"],
+      ["promoPhoneLblIn", "magic_promo_phone_lbl", "Phone"],
+      ["promoEmailLblIn", "magic_promo_email_lbl", "Email"]
     ];
     promoFields.forEach(([id, key, def]) => {
       const el = document.getElementById(id);
       const saved = localStorage.getItem(key);
       el.value = saved !== null ? saved : def;
+    });
+
+    let customVcfText = localStorage.getItem("magic_promo_vcf") || "";
+    function updateVcfUi() {
+      document.getElementById("promoVcfRow").style.display = customVcfText ? "flex" : "none";
+    }
+    updateVcfUi();
+
+    document.getElementById("btnUploadVcf").addEventListener("click", () => {
+      document.getElementById("promoVcfFile").click();
+    });
+    document.getElementById("promoVcfFile").addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async ev => {
+        // Strip embedded base64 PHOTO lines if oversized so it fits cleanly in ESP32 NVS
+        let raw = String(ev.target.result || "").replace(/PHOTO;[\s\S]*?(?=\r?\n[A-Z])/g, "");
+        customVcfText = raw.trim();
+        try { localStorage.setItem("magic_promo_vcf", customVcfText); } catch (_) {}
+        updateVcfUi();
+        saveSettingsToCloud();
+        const ok = await sendCoreCommand("PROMO:VCF:" + customVcfText);
+        alert(ok ? "Custom .vcf uploaded to M5Stack Core!" : "Custom .vcf saved locally! Connect to Core to push.");
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById("btnClearVcf").addEventListener("click", async () => {
+      customVcfText = "";
+      localStorage.removeItem("magic_promo_vcf");
+      updateVcfUi();
+      saveSettingsToCloud();
+      await sendCoreCommand("PROMO:VCF_CLEAR");
     });
 
     function buildPromoCfgCmd() {
@@ -2634,10 +2677,12 @@
       const card = document.getElementById("promoPreviewCard");
       const name = document.getElementById("promoNameIn").value.trim() || "Robert Dolan";
       const bio = document.getElementById("promoBioIn").value.trim();
-      const social = document.getElementById("promoSocialIn").value.trim();
-      const web = document.getElementById("promoWebIn").value.trim();
-      const email = document.getElementById("promoEmailIn").value.trim();
-      const phone = document.getElementById("promoPhoneIn").value.trim();
+      const rows = [
+        [document.getElementById("promoSocialLblIn").value.trim() || "Social", document.getElementById("promoSocialIn").value.trim()],
+        [document.getElementById("promoWebLblIn").value.trim() || "Website", document.getElementById("promoWebIn").value.trim()],
+        [document.getElementById("promoEmailLblIn").value.trim() || "Email", document.getElementById("promoEmailIn").value.trim()],
+        [document.getElementById("promoPhoneLblIn").value.trim() || "Phone", document.getElementById("promoPhoneIn").value.trim()]
+      ];
       card.innerHTML = "";
       const h1 = document.createElement("h1");
       h1.style.cssText = "margin:0 0 6px;font-size:26px;letter-spacing:-0.4px;";
@@ -2649,20 +2694,31 @@
         p.textContent = bio;
         card.appendChild(p);
       }
-      [["Social", social], ["Website", web], ["Email", email], ["Phone", phone]].forEach(([lbl, val]) => {
+      rows.forEach(([lbl, val]) => {
         if (!val) return;
         const row = document.createElement("div");
-        row.style.cssText = "background:#242428;border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;word-break:break-word;";
-        row.innerHTML = `<span style="font-size:11px;color:#8e8e93;text-transform:uppercase;display:block;margin-bottom:2px;font-weight:700;">${lbl}</span>`;
-        const span = document.createElement("span");
-        span.textContent = val;
-        row.appendChild(span);
+        row.style.cssText = "background:#242428;border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;word-break:break-word;cursor:pointer;";
+        const lblEl = document.createElement("span");
+        lblEl.style.cssText = "font-size:11px;color:#8e8e93;text-transform:uppercase;display:block;margin-bottom:2px;font-weight:700;";
+        lblEl.textContent = lbl;
+        const valEl = document.createElement("span");
+        valEl.textContent = val;
+        row.append(lblEl, valEl);
+        row.onclick = () => {
+          try { navigator.clipboard.writeText(val); } catch (_) {}
+          valEl.textContent = "Copied!";
+          setTimeout(() => { valEl.textContent = val; }, 1000);
+        };
         card.appendChild(row);
       });
       const btn = document.createElement("div");
       btn.style.cssText = "background:#0a84ff;color:#fff;padding:15px;border-radius:14px;font-size:16px;font-weight:700;margin-top:16px;";
       btn.textContent = "Save Contact";
       card.appendChild(btn);
+      const note = document.createElement("p");
+      note.style.cssText = "margin:14px 0 0;font-size:12px;color:#8e8e93;line-height:1.4;";
+      note.textContent = "Tap any item above to copy & save it for later.";
+      card.appendChild(note);
       document.getElementById("promoPreviewModal").style.display = "flex";
     });
     document.getElementById("btnClosePromoPreview").addEventListener("click", () => {

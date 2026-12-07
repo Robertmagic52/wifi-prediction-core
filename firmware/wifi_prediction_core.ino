@@ -91,10 +91,15 @@ bool promoMode = false;
 String promoSsid   = "Robert Dolan Magic";
 String promoName   = "Robert Dolan";
 String promoBio    = "Close-Up Magician & Mentalist";
-String promoSocial = "@robertmagic";
-String promoWeb    = "robertdolanmagic.com";
-String promoPhone  = "";
-String promoEmail  = "";
+String promoSocial    = "@robertmagic";
+String promoSocialLbl = "Robert's Socials";
+String promoWeb       = "robertdolanmagic.com";
+String promoWebLbl    = "Robert's Website";
+String promoPhone     = "";
+String promoPhoneLbl  = "Phone";
+String promoEmail     = "";
+String promoEmailLbl  = "Email";
+String promoCustomVcf = "";
 bool screenOn = true;
 uint8_t stealthLevel = 0; // 0 = Normal, 1 = Dim (10), 2 = Off (0)
 uint8_t screenBrightness = 128;
@@ -375,11 +380,25 @@ void processBleCommand(String input) {
     drawScreen();
     return;
   }
+  if (input.equalsIgnoreCase("PROMO:VCF_CLEAR")) {
+    promoCustomVcf = "";
+    prefs.begin("hacker", false);
+    prefs.remove("pVcf");
+    prefs.end();
+    return;
+  }
+  if (input.startsWith("PROMO:VCF:")) {
+    promoCustomVcf = input.substring(10);
+    prefs.begin("hacker", false);
+    prefs.putString("pVcf", promoCustomVcf);
+    prefs.end();
+    return;
+  }
   if (input.startsWith("PROMO:CFG:")) {
     String spec = input.substring(10);
-    String parts[7];
+    String parts[11];
     int p = 0, idx = 0;
-    while (idx < 7) {
+    while (idx < 11) {
       int bar = spec.indexOf('|', p);
       if (bar == -1) { parts[idx++] = spec.substring(p); break; }
       parts[idx++] = spec.substring(p, bar);
@@ -392,6 +411,10 @@ void processBleCommand(String input) {
     promoWeb    = parts[4];
     promoPhone  = parts[5];
     promoEmail  = parts[6];
+    if (idx > 7 && parts[7].length() > 0)   promoSocialLbl = parts[7];
+    if (idx > 8 && parts[8].length() > 0)   promoWebLbl    = parts[8];
+    if (idx > 9 && parts[9].length() > 0)   promoPhoneLbl  = parts[9];
+    if (idx > 10 && parts[10].length() > 0) promoEmailLbl  = parts[10];
     prefs.begin("hacker", false);
     prefs.putString("pSsid", promoSsid);
     prefs.putString("pName", promoName);
@@ -400,6 +423,10 @@ void processBleCommand(String input) {
     prefs.putString("pWeb", promoWeb);
     prefs.putString("pPhone", promoPhone);
     prefs.putString("pEmail", promoEmail);
+    prefs.putString("pSocialL", promoSocialLbl);
+    prefs.putString("pWebL", promoWebLbl);
+    prefs.putString("pPhoneL", promoPhoneLbl);
+    prefs.putString("pEmailL", promoEmailLbl);
     prefs.end();
     if (promoMode) WiFi.softAP(promoSsid.c_str(), nullptr, WIFI_CHANNEL, 0);
     drawScreen();
@@ -627,6 +654,14 @@ String escHtml(String s) {
   return s;
 }
 
+String buildPromoRow(const String& lbl, const String& val) {
+  if (val.length() == 0) return "";
+  String safeVal = escHtml(val);
+  String r = "<div class='row' onclick='cp(this)' data-val='" + safeVal + "'>";
+  r += "<span class='lbl'>" + escHtml(lbl) + "</span><span class='val'>" + safeVal + "</span></div>";
+  return r;
+}
+
 String buildPromoHtml() {
   String h = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
   h += "<title>" + escHtml(promoName) + "</title><style>";
@@ -634,18 +669,25 @@ String buildPromoHtml() {
   h += ".card{width:100%;max-width:380px;background:#161618;border:1px solid rgba(255,255,255,0.12);border-radius:24px;padding:28px 22px;text-align:center;}";
   h += "h1{margin:0 0 6px;font-size:26px;letter-spacing:-0.4px;}";
   h += ".bio{color:#8e8e93;font-size:15px;margin:0 0 22px;line-height:1.4;}";
-  h += ".row{background:#242428;border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;word-break:break-word;}";
+  h += ".row{background:#242428;border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;word-break:break-word;cursor:pointer;}";
   h += ".lbl{font-size:11px;color:#8e8e93;text-transform:uppercase;display:block;margin-bottom:2px;font-weight:700;}";
   h += ".btn{display:block;width:100%;box-sizing:border-box;background:#0a84ff;color:#fff;text-decoration:none;padding:15px;border-radius:14px;font-size:16px;font-weight:700;margin-top:16px;}";
+  h += ".note{margin:14px 0 0;font-size:12px;color:#8e8e93;line-height:1.4;}";
   h += "</style></head><body><div class='card'>";
   h += "<h1>" + escHtml(promoName) + "</h1>";
   if (promoBio.length() > 0) h += "<p class='bio'>" + escHtml(promoBio) + "</p>";
-  if (promoSocial.length() > 0) h += "<div class='row'><span class='lbl'>Social</span>" + escHtml(promoSocial) + "</div>";
-  if (promoWeb.length() > 0) h += "<div class='row'><span class='lbl'>Website</span>" + escHtml(promoWeb) + "</div>";
-  if (promoEmail.length() > 0) h += "<div class='row'><span class='lbl'>Email</span>" + escHtml(promoEmail) + "</div>";
-  if (promoPhone.length() > 0) h += "<div class='row'><span class='lbl'>Phone</span>" + escHtml(promoPhone) + "</div>";
+  h += buildPromoRow(promoSocialLbl, promoSocial);
+  h += buildPromoRow(promoWebLbl, promoWeb);
+  h += buildPromoRow(promoEmailLbl, promoEmail);
+  h += buildPromoRow(promoPhoneLbl, promoPhone);
   h += "<a class='btn' href='/contact.vcf'>Save Contact</a>";
-  h += "</div></body></html>";
+  h += "<p class='note'>Tap any item above to copy &amp; save it for later.</p>";
+  h += "</div><script>";
+  h += "function cp(el){var v=el.getAttribute('data-val'),s=el.querySelector('.val'),o=s.textContent;";
+  h += "if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).catch(function(){});}";
+  h += "else{var t=document.createElement('textarea');t.value=v;document.body.appendChild(t);t.select();try{document.execCommand('copy');}catch(e){}document.body.removeChild(t);}";
+  h += "s.textContent='Copied!';setTimeout(function(){s.textContent=o;},1000);}";
+  h += "</script></body></html>";
   return h;
 }
 
@@ -670,13 +712,16 @@ void setupLocalServer() {
   webServer.on("/admin", HTTP_GET, serveController);
 
   webServer.on("/contact.vcf", HTTP_GET, []() {
-    String vcf = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:" + promoName + "\r\n";
-    if (promoBio.length() > 0) vcf += "TITLE:" + promoBio + "\r\n";
-    if (promoPhone.length() > 0) vcf += "TEL;TYPE=CELL:" + promoPhone + "\r\n";
-    if (promoEmail.length() > 0) vcf += "EMAIL:" + promoEmail + "\r\n";
-    if (promoWeb.length() > 0) vcf += "URL:https://" + promoWeb + "\r\n";
-    if (promoSocial.length() > 0) vcf += "NOTE:Social: " + promoSocial + "\r\n";
-    vcf += "END:VCARD\r\n";
+    String vcf = promoCustomVcf;
+    if (vcf.length() == 0) {
+      vcf = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:" + promoName + "\r\n";
+      if (promoBio.length() > 0) vcf += "TITLE:" + promoBio + "\r\n";
+      if (promoPhone.length() > 0) vcf += "TEL;TYPE=CELL:" + promoPhone + "\r\n";
+      if (promoEmail.length() > 0) vcf += "EMAIL:" + promoEmail + "\r\n";
+      if (promoWeb.length() > 0) vcf += "URL:https://" + promoWeb + "\r\n";
+      if (promoSocial.length() > 0) vcf += "NOTE:" + promoSocialLbl + ": " + promoSocial + "\r\n";
+      vcf += "END:VCARD\r\n";
+    }
     webServer.sendHeader("Content-Disposition", "attachment; filename=\"contact.vcf\"");
     webServer.send(200, "text/vcard; charset=utf-8", vcf);
   });
@@ -748,8 +793,13 @@ void setup() {
   promoBio    = prefs.getString("pBio", promoBio);
   promoSocial = prefs.getString("pSocial", promoSocial);
   promoWeb    = prefs.getString("pWeb", promoWeb);
-  promoPhone  = prefs.getString("pPhone", promoPhone);
-  promoEmail  = prefs.getString("pEmail", promoEmail);
+  promoPhone     = prefs.getString("pPhone", promoPhone);
+  promoEmail     = prefs.getString("pEmail", promoEmail);
+  promoSocialLbl = prefs.getString("pSocialL", promoSocialLbl);
+  promoWebLbl    = prefs.getString("pWebL", promoWebLbl);
+  promoPhoneLbl  = prefs.getString("pPhoneL", promoPhoneLbl);
+  promoEmailLbl  = prefs.getString("pEmailL", promoEmailLbl);
+  promoCustomVcf = prefs.getString("pVcf", "");
   prefs.end();
   M5.Display.setBrightness(screenBrightness);
 
