@@ -933,6 +933,7 @@
             <span>Email</span>
             <input type="email" id="promoEmailIn" class="sheet-input" placeholder="you@domain.com" style="color:#fff;width:170px;">
           </div>
+          <div class="sheet-row sheet-action" id="btnPreviewPromo">Preview Promo Card</div>
           <div class="sheet-row sheet-action" id="btnSavePromo">Save Promo Card to Core</div>
           <div class="sheet-row sheet-action" id="btnPromoOn" style="color:#30d158;">Enable Promo Mode (Open Wi-Fi)</div>
           <div class="sheet-row sheet-action" id="btnPromoOff" style="color:#ff9f0a;">Back to Perform Mode (WIFI)</div>
@@ -1061,6 +1062,11 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <div id="promoPreviewModal" style="display:none;position:fixed;inset:0;background:#000;z-index:200000;padding:24px 20px;align-items:center;justify-content:center;flex-direction:column;">
+    <button id="btnClosePromoPreview" style="position:absolute;top:max(18px,env(safe-area-inset-top));right:20px;background:#2c2c30;color:#fff;border:0;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600;cursor:pointer;">Close</button>
+    <div id="promoPreviewCard" style="width:100%;max-width:380px;background:#161618;border:1px solid rgba(255,255,255,0.12);border-radius:24px;padding:28px 22px;text-align:center;"></div>
   </div>
 
   <script>
@@ -2540,6 +2546,45 @@
       });
       return "PROMO:CFG:" + vals.join("|");
     }
+
+    document.getElementById("btnPreviewPromo").addEventListener("click", () => {
+      const card = document.getElementById("promoPreviewCard");
+      const name = document.getElementById("promoNameIn").value.trim() || "Robert Dolan";
+      const bio = document.getElementById("promoBioIn").value.trim();
+      const social = document.getElementById("promoSocialIn").value.trim();
+      const web = document.getElementById("promoWebIn").value.trim();
+      const email = document.getElementById("promoEmailIn").value.trim();
+      const phone = document.getElementById("promoPhoneIn").value.trim();
+      card.innerHTML = "";
+      const h1 = document.createElement("h1");
+      h1.style.cssText = "margin:0 0 6px;font-size:26px;letter-spacing:-0.4px;";
+      h1.textContent = name;
+      card.appendChild(h1);
+      if (bio) {
+        const p = document.createElement("p");
+        p.style.cssText = "color:#8e8e93;font-size:15px;margin:0 0 22px;line-height:1.4;";
+        p.textContent = bio;
+        card.appendChild(p);
+      }
+      [["Social", social], ["Website", web], ["Email", email], ["Phone", phone]].forEach(([lbl, val]) => {
+        if (!val) return;
+        const row = document.createElement("div");
+        row.style.cssText = "background:#242428;border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;word-break:break-word;";
+        row.innerHTML = `<span style="font-size:11px;color:#8e8e93;text-transform:uppercase;display:block;margin-bottom:2px;font-weight:700;">${lbl}</span>`;
+        const span = document.createElement("span");
+        span.textContent = val;
+        row.appendChild(span);
+        card.appendChild(row);
+      });
+      const btn = document.createElement("div");
+      btn.style.cssText = "background:#0a84ff;color:#fff;padding:15px;border-radius:14px;font-size:16px;font-weight:700;margin-top:16px;";
+      btn.textContent = "Save Contact";
+      card.appendChild(btn);
+      document.getElementById("promoPreviewModal").style.display = "flex";
+    });
+    document.getElementById("btnClosePromoPreview").addEventListener("click", () => {
+      document.getElementById("promoPreviewModal").style.display = "none";
+    });
 
     document.getElementById("btnSavePromo").addEventListener("click", async () => {
       const cmd = buildPromoCfgCmd();
