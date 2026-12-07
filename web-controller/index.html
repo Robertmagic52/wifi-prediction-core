@@ -953,10 +953,15 @@
         <div class="sheet-group" id="settingsApiList"></div>
         <div class="sheet-group">
           <div class="sheet-row">
-            <input type="text" id="newApiName" class="sheet-input left" placeholder="Label (e.g. Pre-Show Pal)">
+            <input type="text" id="newApiName" class="sheet-input left" placeholder="Label (e.g. SmartCalc)">
           </div>
           <div class="sheet-row">
             <input type="url" id="newApiUrl" class="sheet-input left" placeholder="https://your-app.vercel.app/api/peek">
+            <button type="button" id="btnFetchHackerKeys" style="background:#2c2c30;color:#0a84ff;border:0;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">Fetch Keys</button>
+          </div>
+          <div id="hackerKeyChips" style="display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 8px;"></div>
+          <div class="sheet-row">
+            <input type="text" id="newApiKeys" class="sheet-input left" placeholder="Keys (optional, e.g. mirror.expr)">
           </div>
           <div class="sheet-row sheet-action" id="btnAddApi">+ Add API Endpoint</div>
         </div>
@@ -1765,6 +1770,31 @@
     });
 
     // ================= NOTEIFY API PEEK =================
+    function getByPath(obj, path) {
+      return path.split(".").reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), obj);
+    }
+
+    function extractApiValue(d, keysSpec) {
+      if (!d || typeof d !== "object") return String(d || "").trim();
+      const keys = (keysSpec || "").split(",").map(s => s.trim()).filter(Boolean);
+      if (keys.length > 0) {
+        const vals = keys.map(k => getByPath(d, k)).filter(v => v !== undefined && v !== null && String(v).trim() !== "");
+        if (vals.length > 0) return vals.map(v => String(v).trim()).join(" ");
+      }
+      const candidates = [
+        d.prediction, d.text, d.message, d.hit, d.note, d.code, d.passcode, d.value, d.result,
+        d.mirror && d.mirror.expr, d.mirror && d.mirror.display
+      ];
+      for (const c of candidates) {
+        if (c !== undefined && c !== null && String(c).trim() !== "") return String(c).trim();
+      }
+      for (const k of Object.keys(d)) {
+        const v = d[k];
+        if ((typeof v === "string" || typeof v === "number") && String(v).trim() !== "") return String(v).trim();
+      }
+      return "";
+    }
+
     async function refreshAllApis() {
       for (const api of savedApis) {
         try {
@@ -1772,13 +1802,14 @@
           const ct = res.headers.get("content-type") || "";
           let txt = "";
           if (ct.includes("application/json")) {
-            const d = await res.json();
-            txt = (d.prediction || d.text || d.message || d.hit || "").toString().trim();
+            txt = extractApiValue(await res.json(), api.keys);
           } else {
             txt = (await res.text()).trim();
           }
           if (txt) apiCache[api.url] = txt;
-        } catch (_) {}
+        } catch (err) {
+          apiCache[api.url] = apiCache[api.url] || "Fetch failed (CORS/offline)";
+        }
       }
       if (document.getElementById("lockNoteifyPeek").classList.contains("show")) {
         renderNoteifyPeek();
@@ -1796,7 +1827,7 @@
       const valEl = document.getElementById("lockNoteifyValue");
       tabsEl.innerHTML = "";
       if (savedApis.length === 0) {
-        valEl.textContent = "No APIs added yet. Tap Emergency -> Add API.";
+        valEl.textContent = "No APIs added yet. Hold bottom-left corner -> Add API.";
         return;
       }
       savedApis.forEach((api, idx) => {
@@ -2142,14 +2173,66 @@
       });
     }
 
+    function flattenJsonKeys(obj, prefix = "") {
+      const out = [];
+      if (!obj || typeof obj !== "object") return out;
+      Object.keys(obj).forEach(k => {
+        const path = prefix ? `${prefix}.${k}` : k;
+        const val = obj[k];
+        if (val !== null && typeof val === "object" && !Array.isArray(val)) {
+          out.push(...flattenJsonKeys(val, path));
+        } else {
+          const preview = Array.isArray(val) ? `[${val.length}]` : String(val ?? "").slice(0, 16);
+          out.push({ path, preview });
+        }
+      });
+      return out;
+    }
+
+    document.getElementById("btnFetchHackerKeys").addEventListener("click", async () => {
+      const url = document.getElementById("newApiUrl").value.trim();
+      const wrap = document.getElementById("hackerKeyChips");
+      const btn = document.getElementById("btnFetchHackerKeys");
+      if (!url) return alert("Enter an API URL first.");
+      btn.textContent = "...";
+      wrap.innerHTML = "";
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        const keys = flattenJsonKeys(await res.json());
+        const selected = new Set(document.getElementById("newApiKeys").value.split(",").map(s => s.trim()).filter(Boolean));
+        keys.forEach(({ path, preview }) => {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          const isSel = selected.has(path);
+          chip.style.cssText = `background:${isSel ? "rgba(48,209,88,0.22)" : "#2c2c30"};color:${isSel ? "#30d158" : "#fff"};border:1px solid ${isSel ? "#30d158" : "rgba(255,255,255,0.12)"};border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer;`;
+          chip.textContent = preview ? `${path}: ${preview}` : path;
+          chip.onclick = () => {
+            if (selected.has(path)) selected.delete(path); else selected.add(path);
+            const on = selected.has(path);
+            chip.style.background = on ? "rgba(48,209,88,0.22)" : "#2c2c30";
+            chip.style.color = on ? "#30d158" : "#fff";
+            chip.style.borderColor = on ? "#30d158" : "rgba(255,255,255,0.12)";
+            document.getElementById("newApiKeys").value = Array.from(selected).join(", ");
+          };
+          wrap.appendChild(chip);
+        });
+      } catch (_) {
+        wrap.innerHTML = `<span style="color:#ff453a;font-size:12px;">Fetch failed (check URL or CORS)</span>`;
+      }
+      btn.textContent = "Fetch Keys";
+    });
+
     document.getElementById("btnAddApi").addEventListener("click", () => {
       const name = document.getElementById("newApiName").value.trim();
       const url = document.getElementById("newApiUrl").value.trim();
+      const keys = document.getElementById("newApiKeys").value.trim();
       if (!name || !url) return;
-      savedApis.push({ name, url });
+      savedApis.push({ name, url, keys });
       localStorage.setItem("magic_saved_apis", JSON.stringify(savedApis));
       document.getElementById("newApiName").value = "";
       document.getElementById("newApiUrl").value = "";
+      document.getElementById("newApiKeys").value = "";
+      document.getElementById("hackerKeyChips").innerHTML = "";
       renderSettingsApis();
       refreshAllApis();
       saveSettingsToCloud();
