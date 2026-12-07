@@ -903,6 +903,41 @@
           <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
         </div>
 
+        <div class="sheet-header">Promo Mode (Captive Portal)</div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <span>Promo Wi-Fi Name</span>
+            <input type="text" id="promoSsidIn" class="sheet-input" value="Robert Dolan Magic" maxlength="31" style="color:#fff;width:170px;">
+          </div>
+          <div class="sheet-row">
+            <span>Display Name</span>
+            <input type="text" id="promoNameIn" class="sheet-input" value="Robert Dolan" style="color:#fff;width:170px;">
+          </div>
+          <div class="sheet-row">
+            <span>Tagline / Bio</span>
+            <input type="text" id="promoBioIn" class="sheet-input" value="Close-Up Magician &amp; Mentalist" style="color:#fff;width:170px;">
+          </div>
+          <div class="sheet-row">
+            <span>Social Handle</span>
+            <input type="text" id="promoSocialIn" class="sheet-input" value="@robertmagic" style="color:#fff;width:170px;">
+          </div>
+          <div class="sheet-row">
+            <span>Website</span>
+            <input type="text" id="promoWebIn" class="sheet-input" value="robertdolanmagic.com" style="color:#fff;width:170px;">
+          </div>
+          <div class="sheet-row">
+            <span>Phone</span>
+            <input type="tel" id="promoPhoneIn" class="sheet-input" placeholder="(555) 123-4567" style="color:#fff;width:170px;">
+          </div>
+          <div class="sheet-row">
+            <span>Email</span>
+            <input type="email" id="promoEmailIn" class="sheet-input" placeholder="you@domain.com" style="color:#fff;width:170px;">
+          </div>
+          <div class="sheet-row sheet-action" id="btnSavePromo">Save Promo Card to Core</div>
+          <div class="sheet-row sheet-action" id="btnPromoOn" style="color:#30d158;">Enable Promo Mode (Open Wi-Fi)</div>
+          <div class="sheet-row sheet-action" id="btnPromoOff" style="color:#ff9f0a;">Back to Perform Mode (WIFI)</div>
+        </div>
+
         <div class="sheet-header">Lockscreen &amp; Sync</div>
         <div class="sheet-group">
           <div class="sheet-row sheet-action" id="btnChooseWall">Set Lockscreen Wallpaper</div>
@@ -2450,6 +2485,48 @@
       localStorage.setItem("magic_brightness", brightnessSlider.value);
       sendCoreCommand("BRIGHT:" + brightnessSlider.value);
       saveSettingsToCloud();
+    });
+
+    // Promo Mode (Captive Portal)
+    const promoFields = [
+      ["promoSsidIn", "magic_promo_ssid", "Robert Dolan Magic"],
+      ["promoNameIn", "magic_promo_name", "Robert Dolan"],
+      ["promoBioIn", "magic_promo_bio", "Close-Up Magician & Mentalist"],
+      ["promoSocialIn", "magic_promo_social", "@robertmagic"],
+      ["promoWebIn", "magic_promo_web", "robertdolanmagic.com"],
+      ["promoPhoneIn", "magic_promo_phone", ""],
+      ["promoEmailIn", "magic_promo_email", ""]
+    ];
+    promoFields.forEach(([id, key, def]) => {
+      const el = document.getElementById(id);
+      const saved = localStorage.getItem(key);
+      el.value = saved !== null ? saved : def;
+    });
+
+    function buildPromoCfgCmd() {
+      const clean = v => String(v || "").replace(/\|/g, " ").trim();
+      const vals = promoFields.map(([id, key]) => {
+        const v = clean(document.getElementById(id).value);
+        localStorage.setItem(key, v);
+        return v;
+      });
+      return "PROMO:CFG:" + vals.join("|");
+    }
+
+    document.getElementById("btnSavePromo").addEventListener("click", async () => {
+      const cmd = buildPromoCfgCmd();
+      saveSettingsToCloud();
+      const ok = await sendCoreCommand(cmd);
+      alert(ok ? "Promo Card saved to M5Stack Core!" : "Saved locally! Connect to Core to push.");
+    });
+    document.getElementById("btnPromoOn").addEventListener("click", async () => {
+      await sendCoreCommand(buildPromoCfgCmd());
+      const ok = await sendCoreCommand("PROMO:ON");
+      alert(ok ? "Promo Mode ON! Open Wi-Fi is now live." : "Connect to Core first.");
+    });
+    document.getElementById("btnPromoOff").addEventListener("click", async () => {
+      const ok = await sendCoreCommand("PROMO:OFF");
+      alert(ok ? "Back in Perform Mode (WIFI / magic.hacker)." : "Connect to Core first.");
     });
 
     buildKeypad();

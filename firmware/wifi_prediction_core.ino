@@ -87,6 +87,14 @@ String ssids[MAX_SSIDS];
 int ssidCount = 0;
 int beaconIndex = 0;
 bool isBroadcasting = false;
+bool promoMode = false;
+String promoSsid   = "Robert Dolan Magic";
+String promoName   = "Robert Dolan";
+String promoBio    = "Close-Up Magician & Mentalist";
+String promoSocial = "@robertmagic";
+String promoWeb    = "robertdolanmagic.com";
+String promoPhone  = "";
+String promoEmail  = "";
 bool screenOn = true;
 uint8_t stealthLevel = 0; // 0 = Normal, 1 = Dim (10), 2 = Off (0)
 uint8_t screenBrightness = 128;
@@ -171,7 +179,10 @@ void drawScreen() {
 
   // Top Status Bar
   M5.Display.setCursor(8, 8);
-  if (isBroadcasting) {
+  if (promoMode) {
+    M5.Display.setTextColor(TFT_MAGENTA, TFT_BLACK);
+    M5.Display.print("PROMO MODE");
+  } else if (isBroadcasting) {
     M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
     M5.Display.printf("TX (%d)", ssidCount);
   } else {
@@ -349,6 +360,49 @@ void processBleCommand(String input) {
   }
   if (input.equalsIgnoreCase("SCAN")) {
     scanRoomWifiAndNotify();
+    return;
+  }
+  if (input.equalsIgnoreCase("PROMO:ON")) {
+    stopBroadcast();
+    promoMode = true;
+    WiFi.softAP(promoSsid.c_str(), nullptr, WIFI_CHANNEL, 0);
+    drawScreen();
+    return;
+  }
+  if (input.equalsIgnoreCase("PROMO:OFF")) {
+    promoMode = false;
+    WiFi.softAP(apSsid.c_str(), apPass.c_str(), WIFI_CHANNEL, 0);
+    drawScreen();
+    return;
+  }
+  if (input.startsWith("PROMO:CFG:")) {
+    String spec = input.substring(10);
+    String parts[7];
+    int p = 0, idx = 0;
+    while (idx < 7) {
+      int bar = spec.indexOf('|', p);
+      if (bar == -1) { parts[idx++] = spec.substring(p); break; }
+      parts[idx++] = spec.substring(p, bar);
+      p = bar + 1;
+    }
+    if (parts[0].length() > 0) promoSsid = parts[0].substring(0, 31);
+    if (parts[1].length() > 0) promoName = parts[1];
+    promoBio    = parts[2];
+    promoSocial = parts[3];
+    promoWeb    = parts[4];
+    promoPhone  = parts[5];
+    promoEmail  = parts[6];
+    prefs.begin("hacker", false);
+    prefs.putString("pSsid", promoSsid);
+    prefs.putString("pName", promoName);
+    prefs.putString("pBio", promoBio);
+    prefs.putString("pSocial", promoSocial);
+    prefs.putString("pWeb", promoWeb);
+    prefs.putString("pPhone", promoPhone);
+    prefs.putString("pEmail", promoEmail);
+    prefs.end();
+    if (promoMode) WiFi.softAP(promoSsid.c_str(), nullptr, WIFI_CHANNEL, 0);
+    drawScreen();
     return;
   }
   if (input.startsWith("TIMER:") || input.startsWith("timer:")) {
@@ -566,13 +620,65 @@ void handlePhysicalButtons() {
   }
 }
 
+String escHtml(String s) {
+  s.replace("&", "&amp;");
+  s.replace("<", "&lt;");
+  s.replace(">", "&gt;");
+  return s;
+}
+
+String buildPromoHtml() {
+  String h = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
+  h += "<title>" + escHtml(promoName) + "</title><style>";
+  h += "body{margin:0;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box;}";
+  h += ".card{width:100%;max-width:380px;background:#161618;border:1px solid rgba(255,255,255,0.12);border-radius:24px;padding:28px 22px;text-align:center;}";
+  h += "h1{margin:0 0 6px;font-size:26px;letter-spacing:-0.4px;}";
+  h += ".bio{color:#8e8e93;font-size:15px;margin:0 0 22px;line-height:1.4;}";
+  h += ".row{background:#242428;border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;word-break:break-word;}";
+  h += ".lbl{font-size:11px;color:#8e8e93;text-transform:uppercase;display:block;margin-bottom:2px;font-weight:700;}";
+  h += ".btn{display:block;width:100%;box-sizing:border-box;background:#0a84ff;color:#fff;text-decoration:none;padding:15px;border-radius:14px;font-size:16px;font-weight:700;margin-top:16px;}";
+  h += "</style></head><body><div class='card'>";
+  h += "<h1>" + escHtml(promoName) + "</h1>";
+  if (promoBio.length() > 0) h += "<p class='bio'>" + escHtml(promoBio) + "</p>";
+  if (promoSocial.length() > 0) h += "<div class='row'><span class='lbl'>Social</span>" + escHtml(promoSocial) + "</div>";
+  if (promoWeb.length() > 0) h += "<div class='row'><span class='lbl'>Website</span>" + escHtml(promoWeb) + "</div>";
+  if (promoEmail.length() > 0) h += "<div class='row'><span class='lbl'>Email</span>" + escHtml(promoEmail) + "</div>";
+  if (promoPhone.length() > 0) h += "<div class='row'><span class='lbl'>Phone</span>" + escHtml(promoPhone) + "</div>";
+  h += "<a class='btn' href='/contact.vcf'>Save Contact</a>";
+  h += "</div></body></html>";
+  return h;
+}
+
 void setupLocalServer() {
   dnsServer.start(53, "*", WiFi.softAPIP());
 
-  webServer.on("/", HTTP_GET, []() {
+  auto serveController = []() {
     webServer.sendHeader("Content-Encoding", "gzip");
     webServer.sendHeader("Cache-Control", "no-store");
     webServer.send_P(200, "text/html", (const char*)WEB_APP_GZ, WEB_APP_GZ_LEN);
+  };
+
+  webServer.on("/", HTTP_GET, [serveController]() {
+    if (promoMode) {
+      webServer.sendHeader("Cache-Control", "no-store");
+      webServer.send(200, "text/html", buildPromoHtml());
+    } else {
+      serveController();
+    }
+  });
+
+  webServer.on("/admin", HTTP_GET, serveController);
+
+  webServer.on("/contact.vcf", HTTP_GET, []() {
+    String vcf = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:" + promoName + "\r\n";
+    if (promoBio.length() > 0) vcf += "TITLE:" + promoBio + "\r\n";
+    if (promoPhone.length() > 0) vcf += "TEL;TYPE=CELL:" + promoPhone + "\r\n";
+    if (promoEmail.length() > 0) vcf += "EMAIL:" + promoEmail + "\r\n";
+    if (promoWeb.length() > 0) vcf += "URL:https://" + promoWeb + "\r\n";
+    if (promoSocial.length() > 0) vcf += "NOTE:Social: " + promoSocial + "\r\n";
+    vcf += "END:VCARD\r\n";
+    webServer.sendHeader("Content-Disposition", "attachment; filename=\"contact.vcf\"");
+    webServer.send(200, "text/vcard; charset=utf-8", vcf);
   });
 
   webServer.on("/aurakit.js", HTTP_GET, []() {
@@ -608,8 +714,13 @@ void setupLocalServer() {
   webServer.on("/api/cmd", HTTP_GET, handleCmd);
 
   webServer.onNotFound([]() {
-    webServer.sendHeader("Location", String("http://") + LOCAL_HOST + "/", true);
-    webServer.send(302, "text/plain", "");
+    if (promoMode) {
+      webServer.sendHeader("Cache-Control", "no-store");
+      webServer.send(200, "text/html", buildPromoHtml());
+    } else {
+      webServer.sendHeader("Location", String("http://") + LOCAL_HOST + "/", true);
+      webServer.send(302, "text/plain", "");
+    }
   });
 
   webServer.begin();
@@ -632,6 +743,13 @@ void setup() {
   apPass = prefs.getString("apPass", DEFAULT_AP_PASS);
   screenBrightness = prefs.getUChar("bright", 128);
   autoStopMs = prefs.getULong("autoStop", 90000);
+  promoSsid   = prefs.getString("pSsid", promoSsid);
+  promoName   = prefs.getString("pName", promoName);
+  promoBio    = prefs.getString("pBio", promoBio);
+  promoSocial = prefs.getString("pSocial", promoSocial);
+  promoWeb    = prefs.getString("pWeb", promoWeb);
+  promoPhone  = prefs.getString("pPhone", promoPhone);
+  promoEmail  = prefs.getString("pEmail", promoEmail);
   prefs.end();
   M5.Display.setBrightness(screenBrightness);
 
