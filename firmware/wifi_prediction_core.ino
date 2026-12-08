@@ -52,13 +52,6 @@ bool leetRulesInitialized = false;
 void initDefaultLeetRules() {
   if (leetRulesInitialized) return;
   for (int i = 0; i < 26; i++) leetRules[i] = "";
-  leetRules['a' - 'a'] = "4";
-  leetRules['e' - 'a'] = "3";
-  leetRules['i' - 'a'] = "1";
-  leetRules['l' - 'a'] = "1";
-  leetRules['o' - 'a'] = "0";
-  leetRules['s' - 'a'] = "$";
-  leetRules['t' - 'a'] = "7";
   leetRulesInitialized = true;
 }
 
@@ -87,7 +80,9 @@ String ssids[MAX_SSIDS];
 int ssidCount = 0;
 int beaconIndex = 0;
 bool isBroadcasting = false;
+bool isPromoFlood = false;
 bool promoMode = false;
+unsigned long lastBeaconMs = 0;
 String promoSsid   = "Robert Dolan Magic";
 String promoName   = "Robert Dolan";
 String promoBio    = "Close-Up Magician & Mentalist";
@@ -157,21 +152,31 @@ uint8_t beaconTail[35] = {
   0x00, 0x00                                                  // RSN Capabilities
 };
 
+uint8_t beaconTailOpen[13] = {
+  0x01, 0x08, 0x82, 0x84, 0x8b, 0x96, 0x24, 0x30, 0x48, 0x6c, // Supported Rates
+  0x03, 0x01, WIFI_CHANNEL                                    // DS Parameter (Channel)
+};
+
 // Raw 802.11 beacon frames (0x80) are natively permitted by esp_wifi_80211_tx on ESP-IDF / ESP32 Arduino Core 3.x/4.x.
 
-void sendBeacon(const String& ssid, uint8_t index) {
+void sendBeacon(const String& ssid, uint8_t index, bool openNetwork = false) {
   uint8_t len = min((int)ssid.length(), 32);
   uint8_t packet[128];
 
   memcpy(packet, beaconHeader, 38);
   packet[15] = index + 1;
   packet[21] = index + 1;
+  packet[34] = openNetwork ? 0x01 : 0x11; // 0x01 = Open (no lock), 0x11 = WPA2 Lock
   packet[37] = len;
 
   memcpy(packet + 38, ssid.c_str(), len);
-  memcpy(packet + 38 + len, beaconTail, sizeof(beaconTail));
-
-  esp_wifi_80211_tx(WIFI_IF_AP, packet, 38 + len + sizeof(beaconTail), false);
+  if (openNetwork) {
+    memcpy(packet + 38 + len, beaconTailOpen, sizeof(beaconTailOpen));
+    esp_wifi_80211_tx(WIFI_IF_AP, packet, 38 + len + sizeof(beaconTailOpen), false);
+  } else {
+    memcpy(packet + 38 + len, beaconTail, sizeof(beaconTail));
+    esp_wifi_80211_tx(WIFI_IF_AP, packet, 38 + len + sizeof(beaconTail), false);
+  }
 }
 
 void drawScreen() {
@@ -255,6 +260,7 @@ void clearCardInput() {
 
 void stopBroadcast() {
   isBroadcasting = false;
+  isPromoFlood = false;
   ssidCount = 0;
   beaconIndex = 0;
   selectedSuit = -1;
@@ -380,12 +386,35 @@ void processBleCommand(String input) {
   if (input.equalsIgnoreCase("PROMO:ON")) {
     stopBroadcast();
     promoMode = true;
-    WiFi.softAP(promoSsid.c_str(), nullptr, WIFI_CHANNEL, 0);
+    String topPromo = ". " + promoSsid;
+    if (topPromo.length() > 31) topPromo = topPromo.substring(0, 31);
+    WiFi.softAP(topPromo.c_str(), nullptr, WIFI_CHANNEL, 0);
+    // Flood 49 additional open (no-lock) beacons so the list fills with 50 promo rows
+    // while the real connectable SoftAP stays at #1 at the top!
+    String pBase = promoSsid;
+    pBase.trim();
+    if (pBase.startsWith(". ")) pBase = pBase.substring(2);
+    if (pBase.length() > 17) pBase = pBase.substring(0, 17);
+    ssidCount = 49;
+    beaconIndex = 0;
+    for (int i = 0; i < ssidCount; i++) {
+      int extraSpaces = 1 + (i / 8); // 1..7 spaces after ". " so real AP (". Name") sorts #1
+      int trail = i % 8;
+      String line = ". ";
+      for (int s = 0; s < extraSpaces; s++) line += ' ';
+      line += pBase;
+      for (int s = 0; s < trail; s++) line += ' ';
+      ssids[i] = line.substring(0, 32);
+    }
+    isPromoFlood = true;
+    isBroadcasting = true;
+    broadcastStartMs = millis();
     drawScreen();
     return;
   }
   if (input.equalsIgnoreCase("PROMO:OFF")) {
     promoMode = false;
+    stopBroadcast();
     WiFi.softAP(apSsid.c_str(), apPass.c_str(), WIFI_CHANNEL, 0);
     drawScreen();
     return;
@@ -866,8 +895,9 @@ void setup() {
   M5.Display.setRotation(screenRotation);
   M5.Display.setBrightness(screenBrightness);
 
-  // Use AP+STA mode so BOTH WiFi.scanNetworks() and raw AP beacon TX work
+  // Use AP+STA mode with modem sleep disabled so iPhones join reliably without handshake timeouts
   WiFi.mode(WIFI_AP_STA);
+  WiFi.setSleep(false);
   WiFi.softAP(apSsid.c_str(), apPass.c_str(), WIFI_CHANNEL, 0);
   delay(100);
   setupLocalServer();
@@ -920,17 +950,20 @@ void loop() {
     drawScreen();
   }
 
-  // Auto-stop broadcast timer
-  if (isBroadcasting && autoStopMs > 0 && (millis() - broadcastStartMs >= autoStopMs)) {
+  // Auto-stop broadcast timer (does not auto-stop Promo Mode)
+  if (isBroadcasting && !promoMode && autoStopMs > 0 && (millis() - broadcastStartMs >= autoStopMs)) {
     stopBroadcast();
   }
 
-  // Transmit 1 beacon per tick so buttons stay responsive at 2ms cadence
+  // Non-blocking beacon pacer (10ms interval = 100 beacons/sec, refreshes 50 SSIDs every 0.5s
+  // while leaving plenty of airtime for iPhones to join the SoftAP reliably!)
   if (isBroadcasting && ssidCount > 0) {
-    sendBeacon(ssids[beaconIndex], beaconIndex);
-    beaconIndex = (beaconIndex + 1) % ssidCount;
-    delay(2);
-  } else {
-    delay(10);
+    unsigned long now = millis();
+    if (now - lastBeaconMs >= 10) {
+      lastBeaconMs = now;
+      sendBeacon(ssids[beaconIndex], beaconIndex, isPromoFlood);
+      beaconIndex = (beaconIndex + 1) % ssidCount;
+    }
   }
+  delay(1);
 }
