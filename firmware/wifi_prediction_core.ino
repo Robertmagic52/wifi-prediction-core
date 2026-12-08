@@ -755,6 +755,37 @@ void setupLocalServer() {
   webServer.on("/api/cmd", HTTP_POST, handleCmd);
   webServer.on("/api/cmd", HTTP_GET, handleCmd);
 
+  auto handleAppleCaptive = []() {
+    if (promoMode) {
+      webServer.sendHeader("Cache-Control", "no-store");
+      webServer.send(200, "text/html", buildPromoHtml());
+    } else {
+      webServer.send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+    }
+  };
+  webServer.on("/hotspot-detect.html", HTTP_GET, handleAppleCaptive);
+  webServer.on("/library/test/success.html", HTTP_GET, handleAppleCaptive);
+
+  auto handleAndroidCaptive = []() {
+    if (promoMode) {
+      webServer.sendHeader("Cache-Control", "no-store");
+      webServer.send(200, "text/html", buildPromoHtml());
+    } else {
+      webServer.send(204, "text/plain", "");
+    }
+  };
+  webServer.on("/generate_204", HTTP_GET, handleAndroidCaptive);
+  webServer.on("/gen_204", HTTP_GET, handleAndroidCaptive);
+
+  webServer.on("/connecttest.txt", HTTP_GET, []() {
+    if (promoMode) {
+      webServer.sendHeader("Cache-Control", "no-store");
+      webServer.send(200, "text/html", buildPromoHtml());
+    } else {
+      webServer.send(200, "text/plain", "Microsoft Connect Test");
+    }
+  });
+
   webServer.onNotFound([]() {
     if (promoMode) {
       webServer.sendHeader("Cache-Control", "no-store");
