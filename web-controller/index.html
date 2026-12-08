@@ -754,8 +754,8 @@
       </div>
     </div>
 
-    <!-- Noteify API Peek Overlay -->
-    <div class="lockscreen-noteify-peek" id="lockNoteifyPeek">
+    <!-- Noteify API Peek Overlay (online-only) -->
+    <div class="lockscreen-noteify-peek online-only" id="lockNoteifyPeek">
       <div class="lockscreen-noteify-title" id="lockNoteifyTitle">API Peek</div>
       <div class="lockscreen-noteify-tabs" id="lockNoteifyTabs"></div>
       <div class="lockscreen-noteify-value" id="lockNoteifyValue">No APIs configured</div>
@@ -875,7 +875,7 @@
             <input type="text" id="apSsidInput" class="sheet-input" value="WIFI" placeholder="WIFI" maxlength="31" style="color:#fff;width:140px;">
           </div>
           <div class="sheet-row sheet-action" id="btnSaveApSsid">Save &amp; Restart Device Wi-Fi</div>
-          <div class="sheet-row sheet-action online-only" id="btnSwitchToLocal">Switch to Local (http://magic.hacker)</div>
+          <div class="sheet-row sheet-action online-only" id="btnSwitchToLocal">Open Local Web App (Safari)</div>
           <div class="sheet-row sheet-action" id="btnTestLocal">Test Local Server (magic.hacker)</div>
           <div class="sheet-row sheet-action online-only" id="btnBleConnect">Connect M5Stack Core (BLE)</div>
           <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
@@ -1492,31 +1492,33 @@
           return;
         }
 
-        // Bottom-right invisible corner -> Noteify API Peek
+        // Bottom-right invisible corner -> Noteify API Peek (online-only)
         if (n === "" && idx === 11) {
           const z = document.createElement("button");
           z.type = "button";
           z.className = "lockscreen-corner-zone";
-          let t = null, active = false, ox = 0;
-          z.addEventListener("pointerdown", e => {
-            e.preventDefault();
-            ox = e.clientX;
-            t = setTimeout(() => { active = true; showNoteifyPeek(); }, 150);
-          });
-          z.addEventListener("pointermove", e => {
-            if (!active) return;
-            if (Math.abs(e.clientX - ox) >= 42) {
-              const dir = e.clientX < ox ? 1 : -1;
+          if (!isLocalServerHost()) {
+            let t = null, active = false, ox = 0;
+            z.addEventListener("pointerdown", e => {
+              e.preventDefault();
               ox = e.clientX;
-              if (savedApis.length > 0) {
-                activeApiIdx = (activeApiIdx + dir + savedApis.length) % savedApis.length;
-                renderNoteifyPeek();
+              t = setTimeout(() => { active = true; showNoteifyPeek(); }, 150);
+            });
+            z.addEventListener("pointermove", e => {
+              if (!active) return;
+              if (Math.abs(e.clientX - ox) >= 42) {
+                const dir = e.clientX < ox ? 1 : -1;
+                ox = e.clientX;
+                if (savedApis.length > 0) {
+                  activeApiIdx = (activeApiIdx + dir + savedApis.length) % savedApis.length;
+                  renderNoteifyPeek();
+                }
               }
-            }
-          });
-          const clr = () => clearTimeout(t);
-          z.addEventListener("pointerup", clr);
-          z.addEventListener("pointercancel", clr);
+            });
+            const clr = () => clearTimeout(t);
+            z.addEventListener("pointerup", clr);
+            z.addEventListener("pointercancel", clr);
+          }
           kp.appendChild(z);
           return;
         }
@@ -1854,6 +1856,7 @@
     }
 
     function showNoteifyPeek() {
+      if (isLocalServerHost()) return;
       refreshAllApis();
       renderNoteifyPeek();
       document.getElementById("lockNoteifyPeek").classList.add("show");
@@ -2561,7 +2564,7 @@
     });
 
     document.getElementById("btnSwitchToLocal").addEventListener("click", () => {
-      window.location.href = "http://magic.hacker/";
+      window.location.href = "x-safari-http://magic.hacker/";
     });
 
     document.getElementById("btnTestLocal").addEventListener("click", async () => {
