@@ -850,8 +850,17 @@
       <button class="sheet-done" id="btnCloseSettings">Done</button>
     </div>
 
+    <div id="coreStatusBar" style="margin:0 16px 8px;padding:10px 14px;border-radius:12px;background:#1c1c1e;border:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;font-size:13px;cursor:pointer;">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        <span id="coreStatusDot" style="width:8px;height:8px;border-radius:50%;background:#8e8e93;flex-shrink:0;"></span>
+        <span id="coreStatusText" style="color:#d1d1d6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Core: Tap to check</span>
+      </div>
+      <span id="coreStatusBat" style="color:#8e8e93;font-weight:700;margin-left:10px;flex-shrink:0;">--%</span>
+    </div>
+
     <div class="sheet-tabs" id="settingsTabs">
       <button type="button" class="sheet-tab-btn active" data-pane="paneGeneral">General</button>
+      <button type="button" class="sheet-tab-btn" data-pane="panePresets">Presets</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneCard">Cards</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneMoabt">MOABT</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneLeet">Lookalikes</button>
@@ -930,6 +939,10 @@
               <option value="0">0° (Portrait)</option>
               <option value="2">180° (Portrait Flip)</option>
             </select>
+          </div>
+          <div class="sheet-row">
+            <span>Auto-Stealth (10s Screen Off)</span>
+            <input type="checkbox" id="chkAutoStealth" checked style="width:20px;height:20px;accent-color:#30d158;">
           </div>
           <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
         </div>
@@ -1101,7 +1114,17 @@
         <div class="sheet-group">
           <div class="sheet-row"><span><strong>Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Next Suit / +5 / +1 (Hold = subtract)</span></div>
           <div class="sheet-row"><span><strong>Double-Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Clear / Stop TX / Stealth Dim (On→Dim→Off)</span></div>
+          <div class="sheet-row"><span><strong>Hold A + C (0.8s)</strong></span><span style="color:#8e8e93;font-size:13px;">Toggle Promo Mode (50× Open Wi-Fi)</span></div>
         </div>
+      </div>
+
+      <!-- TAB: QUICK PRESETS (WIKITEST + CUSTOM) -->
+      <div class="sheet-pane" id="panePresets">
+        <div class="sheet-header">WikiTest Force Words (NOTECARDS)</div>
+        <div id="wikitestGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:20px;"></div>
+
+        <div class="sheet-header">Custom Presets (Blank by Default)</div>
+        <div class="sheet-group" id="customPresetsList"></div>
       </div>
     </div>
   </div>
@@ -2192,6 +2215,7 @@
     function openSettings() {
       renderSettingsApis();
       document.getElementById("settingsSheet").classList.add("active");
+      refreshCoreStatus();
     }
     document.getElementById("lockEmergencyBtn").addEventListener("click", openSettings);
     document.getElementById("btnWifiEdit").addEventListener("click", openSettings);
@@ -2325,6 +2349,17 @@
           );
           await auraBleDev.notify(SERVICE_UUID, NOTIFY_UUID, val => {
             const decoded = AuraKit.ble.text(val).trim();
+            if (decoded.startsWith("STATUS:")) {
+              const p = decoded.slice(7).split("|");
+              updateCoreStatusUI({
+                bat: parseInt(p[0], 10),
+                chg: p[1] === "1",
+                mode: p[2] || "STANDBY",
+                ssids: parseInt(p[3], 10) || 0,
+                active: p[4] || ""
+              });
+              return;
+            }
             if (!decoded || decoded === "NONE") {
               const scanBtn = document.getElementById("btnScanRoom");
               if (scanBtn && scanBtn.textContent.startsWith("Scanning")) {
@@ -2686,6 +2721,122 @@
       localStorage.setItem("magic_rotation", rotationSelect.value);
       sendCoreCommand("ROT:" + rotationSelect.value);
       saveSettingsToCloud();
+    });
+
+    const chkAutoStealth = document.getElementById("chkAutoStealth");
+    const savedAutoStealth = localStorage.getItem("magic_auto_stealth");
+    if (savedAutoStealth !== null) chkAutoStealth.checked = savedAutoStealth !== "0";
+    chkAutoStealth.addEventListener("change", () => {
+      localStorage.setItem("magic_auto_stealth", chkAutoStealth.checked ? "1" : "0");
+      sendCoreCommand("AUTOSTEALTH:" + (chkAutoStealth.checked ? "1" : "0"));
+      saveSettingsToCloud();
+    });
+
+    // Live Core Status Badge
+    function updateCoreStatusUI(st) {
+      const dot = document.getElementById("coreStatusDot");
+      const txt = document.getElementById("coreStatusText");
+      const batEl = document.getElementById("coreStatusBat");
+      if (!st) {
+        dot.style.background = "#8e8e93";
+        txt.textContent = "Core: Not connected";
+        batEl.textContent = "--%";
+        batEl.style.color = "#8e8e93";
+        return;
+      }
+      const mode = st.mode || (st.promo ? "PROMO" : (st.tx ? "TX" : "STANDBY"));
+      if (mode === "PROMO") {
+        dot.style.background = "#bf5af2";
+        txt.textContent = "PROMO MODE (50× Open)";
+      } else if (mode === "TX") {
+        dot.style.background = "#30d158";
+        txt.textContent = `TX (${st.ssids || 0}): ${(st.active || "").replace(/^\.\s*/, "")}`;
+      } else {
+        dot.style.background = "#0a84ff";
+        txt.textContent = "Core Connected · Standby";
+      }
+      if (typeof st.bat === "number" && !Number.isNaN(st.bat)) {
+        batEl.textContent = (st.chg ? "⚡" : "") + st.bat + "%";
+        batEl.style.color = st.bat >= 50 ? "#30d158" : (st.bat >= 20 ? "#ffd60a" : "#ff453a");
+      }
+    }
+
+    async function refreshCoreStatus() {
+      if (shouldUseWifi()) {
+        try {
+          const res = await fetch(`${getLocalBaseUrl()}/api/status`, { cache: "no-store" });
+          if (res.ok) {
+            const data = await res.json();
+            updateCoreStatusUI(data);
+            return;
+          }
+        } catch (_) {}
+      }
+      if (isBleConnected()) {
+        await sendBleCommand("STATUS");
+        return;
+      }
+      updateCoreStatusUI(null);
+    }
+    document.getElementById("coreStatusBar").addEventListener("click", refreshCoreStatus);
+
+    // Quick Presets Tab (WikiTest NOTECARDS + 6 Blank Custom Slots)
+    const WIKITEST_WORDS = [
+      "Numerous", "Occasions", "Throughout",
+      "Effectively", "Constantly", "Advantages",
+      "Recommended", "Different", "Suggested"
+    ];
+    let customPresets = JSON.parse(localStorage.getItem("magic_custom_presets") || "null");
+    if (!Array.isArray(customPresets) || customPresets.length !== 6) {
+      customPresets = ["", "", "", "", "", ""];
+    }
+
+    function triggerPresetWord(word) {
+      const clean = (word || "").trim();
+      if (!clean) return;
+      pendingRaw = { text: clean, suitKey: null, rankCode: null };
+      document.getElementById("settingsSheet").classList.remove("active");
+      openFakeWifiScreen();
+      hapticTap();
+    }
+
+    const wtGrid = document.getElementById("wikitestGrid");
+    WIKITEST_WORDS.forEach(word => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.style.cssText = "background:#1c1c1e;border:1px solid rgba(255,255,255,0.10);color:#fff;border-radius:12px;padding:13px 6px;font-size:13px;font-weight:600;cursor:pointer;text-align:center;";
+      btn.innerHTML = `<span style="color:#0a84ff;font-weight:800;">${word[0]}</span>${word.slice(1)}`;
+      btn.addEventListener("click", () => triggerPresetWord(word));
+      wtGrid.appendChild(btn);
+    });
+
+    const cpList = document.getElementById("customPresetsList");
+    customPresets.forEach((val, idx) => {
+      const row = document.createElement("div");
+      row.className = "sheet-row";
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "sheet-input left";
+      inp.placeholder = `Custom Preset ${idx + 1}`;
+      inp.value = val || "";
+      inp.style.color = "#fff";
+      inp.addEventListener("change", () => {
+        customPresets[idx] = inp.value.trim();
+        localStorage.setItem("magic_custom_presets", JSON.stringify(customPresets));
+        saveSettingsToCloud();
+      });
+      const sendBtn = document.createElement("button");
+      sendBtn.type = "button";
+      sendBtn.textContent = "Send";
+      sendBtn.style.cssText = "background:#2c2c30;color:#0a84ff;border:0;border-radius:8px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;margin-left:8px;flex-shrink:0;";
+      sendBtn.addEventListener("click", () => {
+        customPresets[idx] = inp.value.trim();
+        localStorage.setItem("magic_custom_presets", JSON.stringify(customPresets));
+        triggerPresetWord(inp.value);
+      });
+      row.appendChild(inp);
+      row.appendChild(sendBtn);
+      cpList.appendChild(row);
     });
 
     // Promo Mode (Captive Portal)

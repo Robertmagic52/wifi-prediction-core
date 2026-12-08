@@ -97,12 +97,17 @@ String promoEmail     = "";
 String promoEmailLbl  = "Email";
 String promoCustomVcf = "";
 bool screenOn = true;
+bool autoStealth = true; // Auto-blank screen after 10s of inactivity
 uint8_t stealthLevel = 0; // 0 = Normal, 1 = Dim (10), 2 = Off (0)
 uint8_t screenBrightness = 128;
 uint8_t screenRotation = 1; // 0=0°, 1=90° (default landscape), 2=180°, 3=270°
 unsigned long autoStopMs = 90000; // Default 90s auto-stop (0 = disabled)
 unsigned long broadcastStartMs = 0;
 unsigned long lastBatDrawMs = 0;
+unsigned long lastScreenWakeMs = 0;
+const unsigned long AUTO_STEALTH_MS = 10000;
+unsigned long promoComboStartMs = 0;
+bool promoComboHandled = false;
 
 // Thread-safe BLE command queue (NimBLE runs on Core 0, loop() runs on Core 1)
 portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
@@ -252,11 +257,19 @@ void drawScreen() {
   M5.Display.print(isPortrait ? "[S]  [+5]  [+1]" : "[Suit]    [+5]     [+1]");
 }
 
+void wakeScreen() {
+  lastScreenWakeMs = millis();
+  if (stealthLevel == 2) stealthLevel = 0;
+  screenOn = true;
+  M5.Display.setBrightness(stealthLevel == 1 ? 10 : screenBrightness);
+  drawScreen();
+}
+
 void clearCardInput() {
   selectedSuit = -1;
   selectedValue = 0;
   pendingCardLock = false;
-  drawScreen();
+  wakeScreen();
 }
 
 void stopBroadcast() {
@@ -267,7 +280,47 @@ void stopBroadcast() {
   selectedSuit = -1;
   selectedValue = 0;
   pendingCardLock = false;
-  drawScreen();
+  wakeScreen();
+}
+
+void enablePromoMode() {
+  isBroadcasting = false;
+  isPromoFlood = false;
+  ssidCount = 0;
+  beaconIndex = 0;
+  promoMode = true;
+  String topPromo = ". " + promoSsid;
+  if (topPromo.length() > 31) topPromo = topPromo.substring(0, 31);
+  WiFi.softAP(topPromo.c_str(), nullptr, WIFI_CHANNEL, 0);
+  String pBase = promoSsid;
+  pBase.trim();
+  if (pBase.startsWith(". ")) pBase = pBase.substring(2);
+  if (pBase.length() > 17) pBase = pBase.substring(0, 17);
+  ssidCount = 49;
+  beaconIndex = 0;
+  for (int i = 0; i < ssidCount; i++) {
+    int extraSpaces = 1 + (i / 8); // 1..7 spaces after ". " so real AP (". Name") sorts #1
+    int trail = i % 8;
+    String line = ". ";
+    for (int s = 0; s < extraSpaces; s++) line += ' ';
+    line += pBase;
+    for (int s = 0; s < trail; s++) line += ' ';
+    ssids[i] = line.substring(0, 32);
+  }
+  isPromoFlood = true;
+  isBroadcasting = true;
+  broadcastStartMs = millis();
+  wakeScreen();
+}
+
+void disablePromoMode() {
+  promoMode = false;
+  isBroadcasting = false;
+  isPromoFlood = false;
+  ssidCount = 0;
+  beaconIndex = 0;
+  WiFi.softAP(apSsid.c_str(), apPass.c_str(), WIFI_CHANNEL, 0);
+  wakeScreen();
 }
 
 String applyHackerStyle(String text, bool replaceAll, int cycleOffset = 0) {
@@ -335,7 +388,7 @@ void triggerFlood(String phrase) {
   pendingCardLock = false;
   isBroadcasting = true;
   broadcastStartMs = millis();
-  drawScreen();
+  wakeScreen();
 }
 
 String scanRoomWifi() {
@@ -384,40 +437,33 @@ void processBleCommand(String input) {
     scanRoomWifiAndNotify();
     return;
   }
-  if (input.equalsIgnoreCase("PROMO:ON")) {
-    stopBroadcast();
-    promoMode = true;
-    String topPromo = ". " + promoSsid;
-    if (topPromo.length() > 31) topPromo = topPromo.substring(0, 31);
-    WiFi.softAP(topPromo.c_str(), nullptr, WIFI_CHANNEL, 0);
-    // Flood 49 additional open (no-lock) beacons so the list fills with 50 promo rows
-    // while the real connectable SoftAP stays at #1 at the top!
-    String pBase = promoSsid;
-    pBase.trim();
-    if (pBase.startsWith(". ")) pBase = pBase.substring(2);
-    if (pBase.length() > 17) pBase = pBase.substring(0, 17);
-    ssidCount = 49;
-    beaconIndex = 0;
-    for (int i = 0; i < ssidCount; i++) {
-      int extraSpaces = 1 + (i / 8); // 1..7 spaces after ". " so real AP (". Name") sorts #1
-      int trail = i % 8;
-      String line = ". ";
-      for (int s = 0; s < extraSpaces; s++) line += ' ';
-      line += pBase;
-      for (int s = 0; s < trail; s++) line += ' ';
-      ssids[i] = line.substring(0, 32);
+  if (input.equalsIgnoreCase("STATUS")) {
+    if (pNotifyChar != nullptr) {
+      int bat = M5.Power.getBatteryLevel();
+      int chg = M5.Power.isCharging() ? 1 : 0;
+      String mode = promoMode ? "PROMO" : (isBroadcasting ? "TX" : "STANDBY");
+      String active = (isBroadcasting && ssidCount > 0) ? ssids[0] : "";
+      active.trim();
+      String msg = "STATUS:" + String(bat) + "|" + String(chg) + "|" + mode + "|" + String(ssidCount) + "|" + active;
+      pNotifyChar->setValue(msg.c_str());
+      pNotifyChar->notify();
     }
-    isPromoFlood = true;
-    isBroadcasting = true;
-    broadcastStartMs = millis();
-    drawScreen();
+    return;
+  }
+  if (input.startsWith("AUTOSTEALTH:") || input.startsWith("autostealth:")) {
+    autoStealth = (input.substring(12).toInt() != 0);
+    prefs.begin("hacker", false);
+    prefs.putBool("autoStealth", autoStealth);
+    prefs.end();
+    wakeScreen();
+    return;
+  }
+  if (input.equalsIgnoreCase("PROMO:ON")) {
+    enablePromoMode();
     return;
   }
   if (input.equalsIgnoreCase("PROMO:OFF")) {
-    promoMode = false;
-    stopBroadcast();
-    WiFi.softAP(apSsid.c_str(), apPass.c_str(), WIFI_CHANNEL, 0);
-    drawScreen();
+    disablePromoMode();
     return;
   }
   if (input.equalsIgnoreCase("PROMO:VCF_CLEAR")) {
@@ -589,7 +635,7 @@ void processBleCommand(String input) {
     pendingCardLock = false;
     isBroadcasting = true;
     broadcastStartMs = millis();
-    drawScreen();
+    wakeScreen();
   }
 }
 
@@ -611,6 +657,31 @@ class WriteCallback : public NimBLECharacteristicCallbacks {
 
 void handlePhysicalButtons() {
   M5.update();
+
+  // --- POCKET PROMO TOGGLE: Hold Button A + Button C together for 0.8s ---
+  if (M5.BtnA.isPressed() && M5.BtnC.isPressed()) {
+    if (promoComboStartMs == 0) promoComboStartMs = millis();
+    if (!promoComboHandled && (millis() - promoComboStartMs >= 800)) {
+      promoComboHandled = true;
+      if (promoMode) disablePromoMode();
+      else enablePromoMode();
+    }
+    return;
+  } else {
+    promoComboStartMs = 0;
+    if (promoComboHandled && !M5.BtnA.isPressed() && !M5.BtnC.isPressed()) {
+      promoComboHandled = false;
+    }
+  }
+
+  // Wake screen on any physical button activity
+  if (M5.BtnA.wasPressed() || M5.BtnB.wasPressed() || M5.BtnC.wasPressed()) {
+    if (!screenOn) {
+      wakeScreen();
+      return;
+    }
+    lastScreenWakeMs = millis();
+  }
 
   // --- DOUBLE CLICKS (Utility Actions) ---
   if (M5.BtnA.wasDoubleClicked()) {
@@ -799,7 +870,18 @@ void setupLocalServer() {
 
   webServer.on("/api/status", HTTP_GET, []() {
     webServer.sendHeader("Access-Control-Allow-Origin", "*");
-    String json = "{\"ok\":true,\"host\":\"magic.hacker\",\"apSsid\":\"" + apSsid + "\",\"tx\":" + String(isBroadcasting ? "true" : "false") + ",\"ssids\":" + String(ssidCount) + "}";
+    int bat = M5.Power.getBatteryLevel();
+    bool chg = M5.Power.isCharging();
+    String mode = promoMode ? "PROMO" : (isBroadcasting ? "TX" : "STANDBY");
+    String active = (isBroadcasting && ssidCount > 0) ? ssids[0] : "";
+    active.trim();
+    active.replace("\"", "'");
+    String json = "{\"ok\":true,\"host\":\"magic.hacker\",\"apSsid\":\"" + apSsid + "\",\"bat\":" + String(bat) +
+      ",\"chg\":" + String(chg ? "true" : "false") +
+      ",\"mode\":\"" + mode + "\",\"promo\":" + String(promoMode ? "true" : "false") +
+      ",\"tx\":" + String(isBroadcasting ? "true" : "false") +
+      ",\"ssids\":" + String(ssidCount) + ",\"active\":\"" + active + "\"" +
+      ",\"autoStealth\":" + String(autoStealth ? "true" : "false") + "}";
     webServer.send(200, "application/json", json);
   });
 
@@ -886,6 +968,7 @@ void setup() {
   apPass = prefs.getString("apPass", DEFAULT_AP_PASS);
   screenBrightness = prefs.getUChar("bright", 128);
   screenRotation = prefs.getUChar("rot", 1);
+  autoStealth = prefs.getBool("autoStealth", true);
   autoStopMs = prefs.getULong("autoStop", 90000);
   promoSsid   = prefs.getString("pSsid", promoSsid);
   promoName   = prefs.getString("pName", promoName);
@@ -935,6 +1018,7 @@ void setup() {
   pAdv->addServiceUUID(SERVICE_UUID);
   pAdv->start();
 
+  lastScreenWakeMs = millis();
   drawScreen();
 }
 
@@ -956,6 +1040,12 @@ void loop() {
 
   if (screenOn && !pendingCardLock && (millis() - lastBatDrawMs > 30000)) {
     drawScreen();
+  }
+
+  // Pocket Auto-Stealth: blank screen after 10s of inactivity (wakes on input or button)
+  if (autoStealth && screenOn && !pendingCardLock && (millis() - lastScreenWakeMs >= AUTO_STEALTH_MS)) {
+    screenOn = false;
+    M5.Display.setBrightness(0);
   }
 
   // Auto-stop broadcast timer (does not auto-stop Promo Mode)
