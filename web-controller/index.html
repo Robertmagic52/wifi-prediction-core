@@ -4,7 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Settings">
+  <meta name="theme-color" content="#000000">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%232c2c2e'/%3E%3Ccircle cx='90' cy='90' r='44' fill='none' stroke='%23d1d1d6' stroke-width='14' stroke-dasharray='16 11'/%3E%3Ccircle cx='90' cy='90' r='22' fill='none' stroke='%23d1d1d6' stroke-width='10'/%3E%3C/svg%3E">
   <title>Settings</title>
   <script src="/web-controller/aurakit.js"></script>
   <style>
@@ -899,6 +904,15 @@
           <div class="sheet-row">
             <span>Core Brightness</span>
             <input type="range" id="brightnessSlider" min="10" max="255" value="128" style="width:130px;accent-color:#0a84ff;">
+          </div>
+          <div class="sheet-row">
+            <span>Core Screen Rotation</span>
+            <select id="rotationSelect" class="sheet-select">
+              <option value="1" selected>90° (Default)</option>
+              <option value="3">270° (Flipped)</option>
+              <option value="0">0° (Portrait)</option>
+              <option value="2">180° (Portrait Flip)</option>
+            </select>
           </div>
           <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
         </div>
@@ -1930,14 +1944,24 @@
       otherNetworksList.appendChild(otherRow);
     }
 
+    let predictionSentToCore = false;
+
     function openFakeWifiScreen() {
       isGlitched = false;
+      predictionSentToCore = false;
       document.getElementById("connectedWifiName").textContent = apSsid;
       renderWifiRows(knownNetworks, roomNetworks);
       lockScreen.classList.add("unlocking");
       wifiScreen.classList.add("active");
       setTimeout(() => lockScreen.classList.remove("open", "unlocking"), 280);
-      scanCoreWifi();
+
+      // Immediately broadcast the inputted value to the M5Stack Core
+      const finalPrediction = getFormattedPrediction(0);
+      if (finalPrediction) {
+        const cmd = chkFlood.checked ? `FLOOD:${finalPrediction}` : `. ${finalPrediction}`;
+        predictionSentToCore = true;
+        sendCoreCommand(cmd);
+      }
     }
 
     function glitchMutateText(orig, target, progress) {
@@ -2034,9 +2058,10 @@
 
         const finalPrediction = getFormattedPrediction(0);
 
-        // Tell M5Stack Core (via Local Wi-Fi or BLE) to broadcast all 50 SSIDs right as glitch starts
-        if (finalPrediction) {
+        // Tell M5Stack Core (via Local Wi-Fi or BLE) to broadcast if not already sent on input
+        if (finalPrediction && !predictionSentToCore) {
           const cmd = chkFlood.checked ? `FLOOD:${finalPrediction}` : `. ${finalPrediction}`;
+          predictionSentToCore = true;
           sendCoreCommand(cmd);
         }
 
@@ -2269,14 +2294,25 @@
       const btn = document.getElementById("btnBleConnect");
       try {
         // 1. Aura Browser / AuraKit native BLE
+        if (window.AuraKit && typeof AuraKit.ready === "function") {
+          try { await AuraKit.ready(); } catch (_) {}
+        }
         if (window.AuraKit && AuraKit.available && AuraKit.ble) {
           btn.textContent = "Scanning for M5Stack Core...";
           auraBleDev = await AuraKit.ble.connect(
-            { namePrefix: "Tile_", services: [SERVICE_UUID], timeout: 8 },
+            { namePrefix: "Tile_", services: [SERVICE_UUID], timeout: 10 },
             { autoReconnect: true }
           );
           await auraBleDev.notify(SERVICE_UUID, NOTIFY_UUID, val => {
-            const decoded = AuraKit.ble.text(val);
+            const decoded = AuraKit.ble.text(val).trim();
+            if (!decoded || decoded === "NONE") {
+              const scanBtn = document.getElementById("btnScanRoom");
+              if (scanBtn && scanBtn.textContent.startsWith("Scanning")) {
+                scanBtn.textContent = "No 2.4GHz networks found";
+                setTimeout(() => { scanBtn.textContent = "Scan Real Room Wi-Fi"; }, 2500);
+              }
+              return;
+            }
             const lines = decoded.split("\n").map(s => s.trim()).filter(Boolean);
             if (lines.length > 0) {
               knownNetworks = [lines[0]];
@@ -2284,10 +2320,14 @@
               if (wifiScreen.classList.contains("active") && !isGlitched) {
                 renderWifiRows(knownNetworks, roomNetworks);
               }
+              const scanBtn = document.getElementById("btnScanRoom");
+              if (scanBtn) {
+                scanBtn.textContent = `Scanned ${lines.length} networks ✓`;
+                setTimeout(() => { scanBtn.textContent = "Scan Real Room Wi-Fi"; }, 2500);
+              }
             }
           });
           btn.textContent = "M5Stack Core Connected ✓";
-          sendBleCommand("SCAN");
           return;
         }
 
@@ -2364,18 +2404,27 @@
     }
 
     async function scanCoreWifi() {
+      const scanBtn = document.getElementById("btnScanRoom");
+      if (scanBtn) scanBtn.textContent = "Scanning room Wi-Fi...";
       if (shouldUseWifi()) {
         try {
           const res = await fetch(`${getLocalBaseUrl()}/api/scan`, { cache: "no-store" });
           if (res.ok) {
-            const raw = await res.text();
-            const lines = raw.split("\n").map(s => s.trim()).filter(Boolean);
+            const raw = (await res.text()).trim();
+            const lines = raw && raw !== "NONE" ? raw.split("\n").map(s => s.trim()).filter(Boolean) : [];
             if (lines.length > 0) {
               knownNetworks = [lines[0]];
               roomNetworks = lines.slice(1).filter(n => n !== apSsid && !knownNetworks.includes(n));
               if (wifiScreen.classList.contains("active") && !isGlitched) {
                 renderWifiRows(knownNetworks, roomNetworks);
               }
+              if (scanBtn) {
+                scanBtn.textContent = `Scanned ${lines.length} networks ✓`;
+                setTimeout(() => { scanBtn.textContent = "Scan Real Room Wi-Fi"; }, 2500);
+              }
+            } else if (scanBtn) {
+              scanBtn.textContent = "No 2.4GHz networks found";
+              setTimeout(() => { scanBtn.textContent = "Scan Real Room Wi-Fi"; }, 2500);
             }
             return true;
           }
@@ -2385,6 +2434,7 @@
         await sendBleCommand("SCAN");
         return true;
       }
+      if (scanBtn) scanBtn.textContent = "Scan Real Room Wi-Fi";
       return false;
     }
 
@@ -2607,6 +2657,15 @@
     brightnessSlider.addEventListener("change", () => {
       localStorage.setItem("magic_brightness", brightnessSlider.value);
       sendCoreCommand("BRIGHT:" + brightnessSlider.value);
+      saveSettingsToCloud();
+    });
+
+    const rotationSelect = document.getElementById("rotationSelect");
+    const savedRot = localStorage.getItem("magic_rotation");
+    if (savedRot !== null) rotationSelect.value = savedRot;
+    rotationSelect.addEventListener("change", () => {
+      localStorage.setItem("magic_rotation", rotationSelect.value);
+      sendCoreCommand("ROT:" + rotationSelect.value);
       saveSettingsToCloud();
     });
 

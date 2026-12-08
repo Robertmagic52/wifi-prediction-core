@@ -103,6 +103,7 @@ String promoCustomVcf = "";
 bool screenOn = true;
 uint8_t stealthLevel = 0; // 0 = Normal, 1 = Dim (10), 2 = Off (0)
 uint8_t screenBrightness = 128;
+uint8_t screenRotation = 1; // 0=0°, 1=90° (default landscape), 2=180°, 3=270°
 unsigned long autoStopMs = 90000; // Default 90s auto-stop (0 = disabled)
 unsigned long broadcastStartMs = 0;
 unsigned long lastBatDrawMs = 0;
@@ -177,19 +178,22 @@ void drawScreen() {
   if (!screenOn) return;
 
   M5.Display.fillScreen(TFT_BLACK);
+  int w = M5.Display.width();
+  int h = M5.Display.height();
+  bool isPortrait = (h > w);
   M5.Display.setTextSize(2);
 
   // Top Status Bar
   M5.Display.setCursor(8, 8);
   if (promoMode) {
     M5.Display.setTextColor(TFT_MAGENTA, TFT_BLACK);
-    M5.Display.print("PROMO MODE");
+    M5.Display.print("PROMO");
   } else if (isBroadcasting) {
     M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
     M5.Display.printf("TX (%d)", ssidCount);
   } else {
     M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
-    M5.Display.print("magic.hacker | BLE");
+    M5.Display.print(isPortrait ? "magic.hkr" : "magic.hacker | BLE");
   }
 
   // Battery Indicator (top-right)
@@ -197,11 +201,11 @@ void drawScreen() {
   bool chg = M5.Power.isCharging();
   uint16_t batColor = (bat >= 50) ? TFT_GREEN : ((bat >= 20) ? TFT_YELLOW : TFT_RED);
   M5.Display.setTextColor(batColor, TFT_BLACK);
-  M5.Display.setCursor(chg ? 236 : 254, 8);
+  M5.Display.setCursor(w - (chg ? 78 : 62), 8);
   M5.Display.printf(chg ? "+%d%%" : "%d%%", bat);
   lastBatDrawMs = millis();
 
-  M5.Display.drawFastHLine(0, 32, 320, TFT_DARKGREY);
+  M5.Display.drawFastHLine(0, 32, w, TFT_DARKGREY);
 
   // Main Content: card builder or active peek/SSIDs
   M5.Display.setCursor(8, 46);
@@ -218,11 +222,12 @@ void drawScreen() {
   } else if (isBroadcasting && ssidCount > 0) {
     M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
     M5.Display.setTextSize(2);
-    for (int i = 0; i < min(ssidCount, 6); i++) {
+    int maxLines = isPortrait ? 9 : 6;
+    for (int i = 0; i < min(ssidCount, maxLines); i++) {
       M5.Display.setCursor(8, 44 + (i * 24));
       String trimmed = ssids[i];
       trimmed.trim();
-      M5.Display.println(trimmed);
+      M5.Display.println(trimmed.substring(0, isPortrait ? 18 : 24));
     }
   } else {
     M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
@@ -230,15 +235,15 @@ void drawScreen() {
     M5.Display.setCursor(8, 70);
     M5.Display.println("Waiting for card");
     M5.Display.setCursor(8, 96);
-    M5.Display.println("or BLE peek...");
+    M5.Display.println("or Wi-Fi/BLE...");
   }
 
   // Bottom Button Legend
-  M5.Display.drawFastHLine(0, 206, 320, TFT_DARKGREY);
+  M5.Display.drawFastHLine(0, h - 34, w, TFT_DARKGREY);
   M5.Display.setTextSize(2);
   M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  M5.Display.setCursor(14, 214);
-  M5.Display.print("[Suit]    [+5]     [+1]");
+  M5.Display.setCursor(isPortrait ? 6 : 14, h - 26);
+  M5.Display.print(isPortrait ? "[S]  [+5]  [+1]" : "[Suit]    [+5]     [+1]");
 }
 
 void clearCardInput() {
@@ -327,17 +332,24 @@ void triggerFlood(String phrase) {
 }
 
 String scanRoomWifi() {
-  int n = WiFi.scanNetworks(false, false, false, 120);
+  WiFi.scanDelete();
+  int n = WiFi.scanNetworks(false, false, false, 200);
   String result = "";
+  String seen[12];
   int count = 0;
   for (int i = 0; i < n && count < 10; i++) {
     String name = WiFi.SSID(i);
     name.trim();
-    if (name.length() > 0 && name != apSsid && name != "hidden_setup") {
-      if (count > 0) result += "\n";
-      result += name;
-      count++;
+    if (name.length() == 0 || name == apSsid || name == promoSsid || name == "hidden_setup") continue;
+    bool dup = false;
+    for (int j = 0; j < count; j++) {
+      if (seen[j] == name) { dup = true; break; }
     }
+    if (dup) continue;
+    seen[count] = name;
+    if (count > 0) result += "\n";
+    result += name;
+    count++;
   }
   WiFi.scanDelete();
   // Restore broadcast channel after scan
@@ -348,8 +360,9 @@ String scanRoomWifi() {
 
 void scanRoomWifiAndNotify() {
   String result = scanRoomWifi();
-  if (pNotifyChar != nullptr && result.length() > 0) {
-    pNotifyChar->setValue(result.c_str());
+  if (pNotifyChar != nullptr) {
+    String payload = (result.length() > 0) ? result : "NONE";
+    pNotifyChar->setValue(payload.c_str());
     pNotifyChar->notify();
   }
 }
@@ -455,6 +468,18 @@ void processBleCommand(String input) {
     prefs.putUChar("bright", screenBrightness);
     prefs.end();
     if (screenOn) M5.Display.setBrightness(screenBrightness);
+    return;
+  }
+  if (input.startsWith("ROT:") || input.startsWith("rot:")) {
+    int r = input.substring(4).toInt();
+    if (r >= 0 && r <= 3) {
+      screenRotation = (uint8_t)r;
+      prefs.begin("hacker", false);
+      prefs.putUChar("rot", screenRotation);
+      prefs.end();
+      M5.Display.setRotation(screenRotation);
+      drawScreen();
+    }
     return;
   }
   if (input.startsWith("LOCK:") || input.startsWith("lock:")) {
@@ -726,6 +751,14 @@ void setupLocalServer() {
   webServer.on("/aurakit.js", HTTP_GET, []() {
     webServer.send(200, "application/javascript", "// offline local mode");
   });
+  webServer.on("/web-controller/aurakit.js", HTTP_GET, []() {
+    webServer.send(200, "application/javascript", "// offline local mode");
+  });
+  webServer.on("/manifest.json", HTTP_GET, []() {
+    webServer.sendHeader("Cache-Control", "no-store");
+    webServer.send(200, "application/manifest+json",
+      "{\"name\":\"Settings\",\"short_name\":\"Settings\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#000000\",\"theme_color\":\"#000000\"}");
+  });
 
   webServer.on("/api/status", HTTP_GET, []() {
     webServer.sendHeader("Access-Control-Allow-Origin", "*");
@@ -815,6 +848,7 @@ void setup() {
   apSsid = prefs.getString("apSsid", DEFAULT_AP_SSID);
   apPass = prefs.getString("apPass", DEFAULT_AP_PASS);
   screenBrightness = prefs.getUChar("bright", 128);
+  screenRotation = prefs.getUChar("rot", 1);
   autoStopMs = prefs.getULong("autoStop", 90000);
   promoSsid   = prefs.getString("pSsid", promoSsid);
   promoName   = prefs.getString("pName", promoName);
@@ -829,6 +863,7 @@ void setup() {
   promoEmailLbl  = prefs.getString("pEmailL", promoEmailLbl);
   promoCustomVcf = prefs.getString("pVcf", "");
   prefs.end();
+  M5.Display.setRotation(screenRotation);
   M5.Display.setBrightness(screenBrightness);
 
   // Use AP+STA mode so BOTH WiFi.scanNetworks() and raw AP beacon TX work
@@ -839,6 +874,7 @@ void setup() {
 
   // Start BLE Server disguised as a common tracker
   NimBLEDevice::init("Tile_8F2A");
+  NimBLEDevice::setMTU(512);
   NimBLEServer* pServer = NimBLEDevice::createServer();
   pServer->setCallbacks(new ServerCallbacks());
 
