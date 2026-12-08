@@ -529,13 +529,13 @@ void processBleCommand(String input) {
     return;
   }
   if (input.equalsIgnoreCase("STEALTH:DIM")) {
-    stealthLevel = 1; screenOn = true; M5.Display.setBrightness(10); drawScreen(); return;
+    stealthLevel = 1; screenOn = true; lastScreenWakeMs = millis(); M5.Display.setBrightness(22); drawScreen(); return;
   }
   if (input.equalsIgnoreCase("STEALTH:OFF")) {
     stealthLevel = 2; screenOn = false; M5.Display.setBrightness(0); return;
   }
   if (input.equalsIgnoreCase("STEALTH:ON")) {
-    stealthLevel = 0; screenOn = true; M5.Display.setBrightness(screenBrightness); drawScreen(); return;
+    stealthLevel = 0; screenOn = true; lastScreenWakeMs = millis(); M5.Display.setBrightness(screenBrightness); drawScreen(); return;
   }
   if (input.startsWith("BRIGHT:") || input.startsWith("bright:")) {
     int b = constrain(input.substring(7).toInt(), 10, 255);

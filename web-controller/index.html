@@ -2795,8 +2795,20 @@
       saveSettingsToCloud();
     });
 
-    document.getElementById("btnStealthDim").addEventListener("click", () => {
-      sendCoreCommand("STEALTH:DIM");
+    let stealthUiMode = 0; // 0=Normal -> 1=Dim -> 2=Off
+    document.getElementById("btnStealthDim").addEventListener("click", async () => {
+      const btn = document.getElementById("btnStealthDim");
+      stealthUiMode = (stealthUiMode + 1) % 3;
+      if (stealthUiMode === 1) {
+        await sendCoreCommand("STEALTH:DIM");
+        btn.textContent = "Core Screen: Dim (Tap for Off)";
+      } else if (stealthUiMode === 2) {
+        await sendCoreCommand("STEALTH:OFF");
+        btn.textContent = "Core Screen: Off (Tap to Wake)";
+      } else {
+        await sendCoreCommand("STEALTH:ON");
+        btn.textContent = "Core Screen: Normal (Tap to Dim)";
+      }
     });
 
     const brightnessSlider = document.getElementById("brightnessSlider");
