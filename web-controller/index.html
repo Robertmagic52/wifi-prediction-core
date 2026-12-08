@@ -9,8 +9,9 @@
   <meta name="apple-mobile-web-app-title" content="Settings">
   <meta name="theme-color" content="#000000">
   <link rel="manifest" href="/manifest.json">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-  <link rel="icon" type="image/png" href="/apple-touch-icon.png">
+  <link rel="apple-touch-icon" href="/icon-v2.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon-v2.png">
+  <link rel="icon" type="image/png" href="/icon-v2.png">
   <title>Settings</title>
   <script src="/web-controller/aurakit.js"></script>
   <style>
@@ -875,7 +876,6 @@
             <input type="text" id="apSsidInput" class="sheet-input" value="WIFI" placeholder="WIFI" maxlength="31" style="color:#fff;width:140px;">
           </div>
           <div class="sheet-row sheet-action" id="btnSaveApSsid">Save &amp; Restart Device Wi-Fi</div>
-          <div class="sheet-row sheet-action online-only" id="btnSwitchToLocal">Open Local Web App (Safari)</div>
           <div class="sheet-row sheet-action" id="btnTestLocal">Test Local Server (magic.hacker)</div>
           <div class="sheet-row sheet-action online-only" id="btnBleConnect">Connect M5Stack Core (BLE)</div>
           <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
@@ -2561,10 +2561,6 @@
       cardConnector = cardConnectorInput.value;
       localStorage.setItem("magic_card_connector", cardConnector);
       saveSettingsToCloud();
-    });
-
-    document.getElementById("btnSwitchToLocal").addEventListener("click", () => {
-      window.location.href = "x-safari-http://magic.hacker/";
     });
 
     document.getElementById("btnTestLocal").addEventListener("click", async () => {

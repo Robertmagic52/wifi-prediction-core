@@ -787,12 +787,15 @@ void setupLocalServer() {
   webServer.on("/manifest.json", HTTP_GET, []() {
     webServer.sendHeader("Cache-Control", "no-store");
     webServer.send(200, "application/manifest+json",
-      "{\"name\":\"Settings\",\"short_name\":\"Settings\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#000000\",\"theme_color\":\"#000000\",\"icons\":[{\"src\":\"/apple-touch-icon.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}");
+      "{\"name\":\"Settings\",\"short_name\":\"Settings\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#000000\",\"theme_color\":\"#000000\",\"icons\":[{\"src\":\"/icon-v2.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}");
   });
-  webServer.on("/apple-touch-icon.png", HTTP_GET, []() {
-    webServer.sendHeader("Cache-Control", "public, max-age=86400");
+  auto serveIcon = []() {
+    webServer.sendHeader("Cache-Control", "no-store");
     webServer.send_P(200, "image/png", (const char*)APPLE_ICON_PNG, APPLE_ICON_PNG_LEN);
-  });
+  };
+  webServer.on("/icon-v2.png", HTTP_GET, serveIcon);
+  webServer.on("/apple-touch-icon.png", HTTP_GET, serveIcon);
+  webServer.on("/apple-touch-icon-precomposed.png", HTTP_GET, serveIcon);
 
   webServer.on("/api/status", HTTP_GET, []() {
     webServer.sendHeader("Access-Control-Allow-Origin", "*");

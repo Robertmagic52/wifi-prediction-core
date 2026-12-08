@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/", "destination": "/web-controller/index.html" },
+    { "source": "/icon-v2.png", "destination": "/web-controller/apple-touch-icon.png" },
     { "source": "/apple-touch-icon.png", "destination": "/web-controller/apple-touch-icon.png" }
   ]
 }
