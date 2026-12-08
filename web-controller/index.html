@@ -1140,10 +1140,16 @@
       <!-- TAB: QUICK PRESETS (WIKITEST + CUSTOM) -->
       <div class="sheet-pane" id="panePresets">
         <div class="sheet-header">WikiTest Force Words (NOTECARDS)</div>
-        <div id="wikitestGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:20px;"></div>
+        <div id="wikitestGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;"></div>
+        <div class="sheet-group" style="margin-bottom:20px;">
+          <div class="sheet-row sheet-action" id="btnLoadNotecardsMoabt" style="color:#30d158;">Load NOTECARDS into MOABT (Blank Rest)</div>
+        </div>
 
         <div class="sheet-header">Custom Presets (Blank by Default)</div>
         <div class="sheet-group" id="customPresetsList"></div>
+        <div class="sheet-group">
+          <div class="sheet-row sheet-action" id="btnLoadCustomMoabt">Load Custom Presets into MOABT</div>
+        </div>
       </div>
     </div>
   </div>
@@ -2957,6 +2963,36 @@
       row.appendChild(inp);
       row.appendChild(sendBtn);
       cpList.appendChild(row);
+    });
+
+    document.getElementById("btnLoadNotecardsMoabt").addEventListener("click", () => {
+      const next = {};
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(l => { next[l] = ""; });
+      WIKITEST_WORDS.forEach(w => { next[w[0].toUpperCase()] = w; });
+      moabtWords = next;
+      localStorage.setItem("magic_moabt_words", JSON.stringify(moabtWords));
+      renderMoabtSettings();
+      saveSettingsToCloud();
+      hapticTap();
+      const btn = document.getElementById("btnLoadNotecardsMoabt");
+      btn.textContent = "Loaded NOTECARDS into MOABT ✓";
+      setTimeout(() => { btn.textContent = "Load NOTECARDS into MOABT (Blank Rest)"; }, 2200);
+    });
+
+    document.getElementById("btnLoadCustomMoabt").addEventListener("click", () => {
+      const filled = customPresets.map(s => (s || "").trim()).filter(Boolean);
+      if (filled.length === 0) return alert("Type at least one Custom Preset above first.");
+      filled.forEach(w => {
+        const ch = w[0].toUpperCase();
+        if (ch >= "A" && ch <= "Z") moabtWords[ch] = w;
+      });
+      localStorage.setItem("magic_moabt_words", JSON.stringify(moabtWords));
+      renderMoabtSettings();
+      saveSettingsToCloud();
+      hapticTap();
+      const btn = document.getElementById("btnLoadCustomMoabt");
+      btn.textContent = `Loaded ${filled.length} preset(s) into MOABT ✓`;
+      setTimeout(() => { btn.textContent = "Load Custom Presets into MOABT"; }, 2200);
     });
 
     // Promo Mode (Captive Portal)
