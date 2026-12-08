@@ -156,10 +156,7 @@ uint8_t beaconTail[35] = {
   0x00, 0x00                                                  // RSN Capabilities
 };
 
-// Allow raw 802.11 beacon frames on ESP32 Arduino Core 2.x and 3.x
-extern "C" int ieee80211_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3) {
-  return 0;
-}
+// Raw 802.11 beacon frames (0x80) are natively permitted by esp_wifi_80211_tx on ESP-IDF / ESP32 Arduino Core 3.x/4.x.
 
 void sendBeacon(const String& ssid, uint8_t index) {
   uint8_t len = min((int)ssid.length(), 32);
