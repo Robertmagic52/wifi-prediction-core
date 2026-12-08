@@ -31,6 +31,7 @@
 #include "esp_wifi.h"
 #include <NimBLEDevice.h>
 #include "web_app.h"
+#include "icon_png.h"
 
 // Local Offline Server Config (Hacker-style, persisted in NVS)
 #define DEFAULT_AP_SSID "WIFI"
@@ -786,7 +787,11 @@ void setupLocalServer() {
   webServer.on("/manifest.json", HTTP_GET, []() {
     webServer.sendHeader("Cache-Control", "no-store");
     webServer.send(200, "application/manifest+json",
-      "{\"name\":\"Settings\",\"short_name\":\"Settings\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#000000\",\"theme_color\":\"#000000\"}");
+      "{\"name\":\"Settings\",\"short_name\":\"Settings\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#000000\",\"theme_color\":\"#000000\",\"icons\":[{\"src\":\"/apple-touch-icon.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}");
+  });
+  webServer.on("/apple-touch-icon.png", HTTP_GET, []() {
+    webServer.sendHeader("Cache-Control", "public, max-age=86400");
+    webServer.send_P(200, "image/png", (const char*)APPLE_ICON_PNG, APPLE_ICON_PNG_LEN);
   });
 
   webServer.on("/api/status", HTTP_GET, []() {
