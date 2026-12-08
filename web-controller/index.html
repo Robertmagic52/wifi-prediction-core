@@ -913,6 +913,25 @@
             </select>
           </div>
           <div class="sheet-row">
+            <span>2nd Tap Restore Style</span>
+            <select id="restoreStyleSelect" class="sheet-select">
+              <option value="GLITCH" selected>Glitch Back</option>
+              <option value="INSTANT">Instant</option>
+            </select>
+          </div>
+          <div class="sheet-row">
+            <span>2nd Tap Restore Delay</span>
+            <select id="restoreDelaySelect" class="sheet-select">
+              <option value="0" selected>0s (Instant)</option>
+              <option value="1">1s</option>
+              <option value="2">2s</option>
+              <option value="3">3s</option>
+              <option value="5">5s</option>
+              <option value="8">8s</option>
+              <option value="10">10s</option>
+            </select>
+          </div>
+          <div class="sheet-row">
             <span>Flood 50x + Broadcast</span>
             <input type="checkbox" id="chkFlood" checked style="width:20px;height:20px;accent-color:#30d158;">
           </div>
@@ -1219,6 +1238,8 @@
     const styleSelect = document.getElementById("styleSelect");
     const leetSelect = document.getElementById("leetSelect");
     const glitchDelaySelect = document.getElementById("glitchDelaySelect");
+    const restoreStyleSelect = document.getElementById("restoreStyleSelect");
+    const restoreDelaySelect = document.getElementById("restoreDelaySelect");
     const chkFlood = document.getElementById("chkFlood");
     const chkMoabt = document.getElementById("chkMoabt");
     const connModeSelect = document.getElementById("connModeSelect");
@@ -2087,9 +2108,80 @@
     }
 
     let glitchPendingTimer = null;
+    let isGlitchAnimating = false;
+
+    function triggerWifiRestore() {
+      if (glitchPendingTimer || isGlitchAnimating) return;
+      const delayMs = (parseInt(restoreDelaySelect.value, 10) || 0) * 1000;
+      const mode = restoreStyleSelect.value || "GLITCH";
+      if (delayMs > 0) hapticTap();
+
+      glitchPendingTimer = setTimeout(() => {
+        glitchPendingTimer = null;
+        if (!wifiScreen.classList.contains("active")) return;
+
+        // Stop M5Stack Core broadcast so the fake networks vanish on real phones too
+        sendCoreCommand("STOP");
+        predictionSentToCore = false;
+
+        if (mode === "INSTANT") {
+          isGlitched = false;
+          document.getElementById("connectedWifiName").textContent = apSsid;
+          renderWifiRows(knownNetworks, roomNetworks);
+          hapticTap();
+          return;
+        }
+
+        // Reverse Glitch back to normal room networks
+        isGlitchAnimating = true;
+        const restoreMs = 1500;
+        const startTime = performance.now();
+        wifiScreen.classList.add("glitch-bw-flash");
+        hapticTap();
+        setTimeout(() => {
+          if (!wifiScreen.classList.contains("active")) return;
+          wifiScreen.classList.remove("glitch-bw-flash");
+          wifiScreen.classList.add("glitching-screen");
+          runGlitchCanvas(restoreMs);
+        }, 280);
+
+        const targetList = [apSsid, ...knownNetworks, ...roomNetworks];
+        const nameEls = Array.from(wifiScreen.querySelectorAll(".wifi-name"));
+        const fromNames = nameEls.map(el => el.textContent || "");
+
+        const scrambleInt = setInterval(() => {
+          const elapsed = performance.now() - startTime;
+          if (elapsed < 280) return;
+          const prog = Math.min(1, (elapsed - 280) / restoreMs);
+          hapticTap();
+          nameEls.forEach((el, idx) => {
+            const tgt = targetList[idx] || "";
+            if (!tgt) return;
+            el.textContent = glitchMutateText(fromNames[idx], tgt, prog);
+            el.classList.add("wifi-row-glitch");
+          });
+        }, 85);
+
+        setTimeout(() => {
+          clearInterval(scrambleInt);
+          wifiScreen.classList.remove("glitch-bw-flash", "glitching-screen");
+          isGlitched = false;
+          isGlitchAnimating = false;
+          document.getElementById("connectedWifiName").textContent = apSsid;
+          renderWifiRows(knownNetworks, roomNetworks);
+          hapticTap();
+        }, 280 + restoreMs);
+      }, delayMs);
+    }
 
     window.triggerWifiGlitch = function() {
-      if (!wifiScreen.classList.contains("active") || isGlitched || glitchPendingTimer) return;
+      if (!wifiScreen.classList.contains("active") || glitchPendingTimer || isGlitchAnimating) return;
+
+      // Second tap on Wi-Fi icon -> vanish/restore back to normal networks!
+      if (isGlitched) {
+        triggerWifiRestore();
+        return;
+      }
 
       const delayMs = (parseInt(glitchDelaySelect.value, 10) || 0) * 1000;
       if (delayMs > 0) hapticTap(); // subtle confirmation tap that timer armed
@@ -2098,6 +2190,7 @@
         glitchPendingTimer = null;
         if (!wifiScreen.classList.contains("active")) return;
         isGlitched = true;
+        isGlitchAnimating = true;
 
         const finalPrediction = getFormattedPrediction(0);
 
@@ -2157,6 +2250,7 @@
         // Finalize: Snap cleanly into the hacked prediction networks
         setTimeout(() => {
           clearInterval(scrambleInterval);
+          isGlitchAnimating = false;
           wifiScreen.classList.remove("glitch-bw-flash", "glitching-screen");
           nameEls.forEach(el => el.classList.remove("wifi-row-glitch"));
           const count = chkFlood.checked ? 50 : 1;
@@ -2720,6 +2814,20 @@
     rotationSelect.addEventListener("change", () => {
       localStorage.setItem("magic_rotation", rotationSelect.value);
       sendCoreCommand("ROT:" + rotationSelect.value);
+      saveSettingsToCloud();
+    });
+
+    const savedRestoreStyle = localStorage.getItem("magic_restore_style");
+    if (savedRestoreStyle) restoreStyleSelect.value = savedRestoreStyle;
+    restoreStyleSelect.addEventListener("change", () => {
+      localStorage.setItem("magic_restore_style", restoreStyleSelect.value);
+      saveSettingsToCloud();
+    });
+
+    const savedRestoreDelay = localStorage.getItem("magic_restore_delay");
+    if (savedRestoreDelay !== null) restoreDelaySelect.value = savedRestoreDelay;
+    restoreDelaySelect.addEventListener("change", () => {
+      localStorage.setItem("magic_restore_delay", restoreDelaySelect.value);
       saveSettingsToCloud();
     });
 
