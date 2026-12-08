@@ -716,14 +716,14 @@ String buildPromoRow(const String& lbl, const String& val) {
 String buildPromoHtml() {
   String h = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
   h += "<title>" + escHtml(promoName) + "</title><style>";
-  h += "body{margin:0;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box;}";
-  h += ".card{width:100%;max-width:380px;background:#161618;border:1px solid rgba(255,255,255,0.12);border-radius:24px;padding:28px 22px;text-align:center;}";
-  h += "h1{margin:0 0 6px;font-size:26px;letter-spacing:-0.4px;}";
-  h += ".bio{color:#8e8e93;font-size:15px;margin:0 0 22px;line-height:1.4;}";
-  h += ".row{background:#242428;border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;word-break:break-word;cursor:pointer;}";
-  h += ".lbl{font-size:11px;color:#8e8e93;text-transform:uppercase;display:block;margin-bottom:2px;font-weight:700;}";
-  h += ".btn{display:block;width:100%;box-sizing:border-box;background:#0a84ff;color:#fff;text-decoration:none;padding:15px;border-radius:14px;font-size:16px;font-weight:700;margin-top:16px;}";
-  h += ".note{margin:14px 0 0;font-size:12px;color:#8e8e93;line-height:1.4;}";
+  h += "body{margin:0;background:#0a0a0c;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box;}";
+  h += ".card{width:100%;max-width:380px;background:#141416;border:1px solid rgba(255,255,255,0.12);border-radius:24px;padding:30px 22px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.6);}";
+  h += "h1{margin:0 0 6px;font-size:26px;font-weight:700;letter-spacing:-0.5px;color:#fff;}";
+  h += ".bio{color:#a1a1aa;font-size:14px;margin:0 0 22px;line-height:1.4;}";
+  h += ".row{background:#1e1e22;border:1px solid rgba(255,255,255,0.07);border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;color:#fff;word-break:break-word;cursor:pointer;}";
+  h += ".lbl{font-size:11px;color:#8e8e93;text-transform:uppercase;letter-spacing:0.6px;display:block;margin-bottom:3px;font-weight:700;}";
+  h += ".btn{display:block;width:100%;box-sizing:border-box;background:#ffffff;color:#000000;text-decoration:none;padding:15px;border-radius:14px;font-size:16px;font-weight:700;margin-top:16px;}";
+  h += ".note{margin:14px 0 0;font-size:12px;color:#71717a;line-height:1.4;}";
   h += "</style></head><body><div class='card'>";
   h += "<h1>" + escHtml(promoName) + "</h1>";
   if (promoBio.length() > 0) h += "<p class='bio'>" + escHtml(promoBio) + "</p>";
