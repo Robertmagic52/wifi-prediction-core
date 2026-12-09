@@ -2017,7 +2017,9 @@
     let predictionSentToCore = false;
 
     function openFakeWifiScreen() {
+      if (glitchPendingTimer) { clearTimeout(glitchPendingTimer); glitchPendingTimer = null; }
       isGlitched = false;
+      isGlitchAnimating = false;
       predictionSentToCore = false;
       document.getElementById("connectedWifiName").textContent = apSsid;
       renderWifiRows(knownNetworks, roomNetworks);
@@ -2140,7 +2142,8 @@
 
         // Reverse Glitch back to normal room networks
         isGlitchAnimating = true;
-        const restoreMs = 1500;
+        const bwMs = 260;
+        const restoreMs = 1400;
         const startTime = performance.now();
         wifiScreen.classList.add("glitch-bw-flash");
         hapticTap();
@@ -2149,24 +2152,41 @@
           wifiScreen.classList.remove("glitch-bw-flash");
           wifiScreen.classList.add("glitching-screen");
           runGlitchCanvas(restoreMs);
-        }, 280);
+        }, bwMs);
 
         const targetList = [apSsid, ...knownNetworks, ...roomNetworks];
         const nameEls = Array.from(wifiScreen.querySelectorAll(".wifi-name"));
         const fromNames = nameEls.map(el => el.textContent || "");
 
         const scrambleInt = setInterval(() => {
+          if (!wifiScreen.classList.contains("active")) {
+            clearInterval(scrambleInt);
+            isGlitchAnimating = false;
+            return;
+          }
           const elapsed = performance.now() - startTime;
-          if (elapsed < 280) return;
-          const prog = Math.min(1, (elapsed - 280) / restoreMs);
+          if (elapsed < bwMs) return;
+          const prog = Math.min(1, (elapsed - bwMs) / restoreMs);
           hapticTap();
           nameEls.forEach((el, idx) => {
-            const tgt = targetList[idx] || "";
-            if (!tgt) return;
-            el.textContent = glitchMutateText(fromNames[idx], tgt, prog);
-            el.classList.add("wifi-row-glitch");
+            if (idx < targetList.length) {
+              const tgt = targetList[idx];
+              if (prog > 0.85) {
+                el.textContent = tgt;
+                el.classList.remove("wifi-row-glitch");
+              } else {
+                el.textContent = glitchMutateText(fromNames[idx], tgt, prog).replace(/^\./, "");
+                el.classList.add("wifi-row-glitch");
+              }
+            } else {
+              // Extra flooded rows glitch out and fade away smoothly
+              el.textContent = glitchMutateText(fromNames[idx], "", prog);
+              el.classList.add("wifi-row-glitch");
+              const row = el.closest(".ios26-row");
+              if (row) row.style.opacity = String(Math.max(0, 1 - prog * 1.4));
+            }
           });
-        }, 85);
+        }, 80);
 
         setTimeout(() => {
           clearInterval(scrambleInt);
@@ -2176,7 +2196,7 @@
           document.getElementById("connectedWifiName").textContent = apSsid;
           renderWifiRows(knownNetworks, roomNetworks);
           hapticTap();
-        }, 280 + restoreMs);
+        }, bwMs + restoreMs);
       }, delayMs);
     }
 
@@ -2303,6 +2323,8 @@
 
     document.getElementById("btnBackToLock").addEventListener("click", () => {
       if (glitchPendingTimer) { clearTimeout(glitchPendingTimer); glitchPendingTimer = null; }
+      isGlitchAnimating = false;
+      isGlitched = false;
       wifiScreen.classList.remove("active", "glitch-bw-flash", "glitching-screen");
       lockScreen.classList.add("open");
       digits = "";

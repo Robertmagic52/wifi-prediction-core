@@ -207,13 +207,29 @@ void drawScreen() {
     M5.Display.print(isPortrait ? "magic.hkr" : "magic.hacker | BLE");
   }
 
-  // Battery Indicator (top-right)
+  // 4-Bar Battery Indicator (top-right, matches IP5306 25% hardware steps)
   int bat = M5.Power.getBatteryLevel();
   bool chg = M5.Power.isCharging();
-  uint16_t batColor = (bat >= 50) ? TFT_GREEN : ((bat >= 20) ? TFT_YELLOW : TFT_RED);
-  M5.Display.setTextColor(batColor, TFT_BLACK);
-  M5.Display.setCursor(w - (chg ? 78 : 62), 8);
-  M5.Display.printf(chg ? "+%d%%" : "%d%%", bat);
+  uint16_t batColor = (bat >= 50) ? TFT_GREEN : ((bat >= 25) ? TFT_YELLOW : TFT_RED);
+  int bars = (bat >= 90) ? 4 : ((bat >= 65) ? 3 : ((bat >= 40) ? 2 : ((bat >= 15) ? 1 : 0)));
+  int bx = w - 42;
+  int by = 8;
+  if (chg) {
+    M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
+    M5.Display.setTextSize(2);
+    M5.Display.setCursor(bx - 16, by);
+    M5.Display.print("+");
+  }
+  M5.Display.drawRoundRect(bx, by, 32, 16, 3, TFT_LIGHTGREY);
+  M5.Display.fillRect(bx + 32, by + 4, 3, 8, TFT_LIGHTGREY);
+  for (int i = 0; i < 4; i++) {
+    int sx = bx + 3 + (i * 7);
+    if (i < bars) {
+      M5.Display.fillRect(sx, by + 3, 5, 10, batColor);
+    } else {
+      M5.Display.fillRect(sx, by + 3, 5, 10, 0x2104); // dim dark grey empty bar
+    }
+  }
   lastBatDrawMs = millis();
 
   M5.Display.drawFastHLine(0, 32, w, TFT_DARKGREY);
