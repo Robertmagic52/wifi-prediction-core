@@ -97,15 +97,14 @@ String promoEmail     = "";
 String promoEmailLbl  = "Email";
 String promoCustomVcf = "";
 bool screenOn = true;
-bool autoStealth = true; // Auto-blank screen after 10s of inactivity
-uint8_t stealthLevel = 0; // 0 = Normal, 1 = Dim (10), 2 = Off (0)
+unsigned long autoStealthMs = 30000; // Default 30s screen auto-off (0 = disabled)
+uint8_t stealthLevel = 0; // 0 = Normal, 1 = Dim (22), 2 = Off (0)
 uint8_t screenBrightness = 128;
 uint8_t screenRotation = 1; // 0=0°, 1=90° (default landscape), 2=180°, 3=270°
 unsigned long autoStopMs = 90000; // Default 90s auto-stop (0 = disabled)
 unsigned long broadcastStartMs = 0;
 unsigned long lastBatDrawMs = 0;
 unsigned long lastScreenWakeMs = 0;
-const unsigned long AUTO_STEALTH_MS = 10000;
 unsigned long promoComboStartMs = 0;
 bool promoComboHandled = false;
 
@@ -467,11 +466,14 @@ void processBleCommand(String input) {
     return;
   }
   if (input.startsWith("AUTOSTEALTH:") || input.startsWith("autostealth:")) {
-    autoStealth = (input.substring(12).toInt() != 0);
-    prefs.begin("hacker", false);
-    prefs.putBool("autoStealth", autoStealth);
-    prefs.end();
-    wakeScreen();
+    long secs = input.substring(12).toInt();
+    if (secs >= 0 && secs <= 600) {
+      autoStealthMs = (unsigned long)secs * 1000UL;
+      prefs.begin("hacker", false);
+      prefs.putULong("stealthMs", autoStealthMs);
+      prefs.end();
+      wakeScreen();
+    }
     return;
   }
   if (input.equalsIgnoreCase("PROMO:ON")) {
@@ -897,7 +899,7 @@ void setupLocalServer() {
       ",\"mode\":\"" + mode + "\",\"promo\":" + String(promoMode ? "true" : "false") +
       ",\"tx\":" + String(isBroadcasting ? "true" : "false") +
       ",\"ssids\":" + String(ssidCount) + ",\"active\":\"" + active + "\"" +
-      ",\"autoStealth\":" + String(autoStealth ? "true" : "false") + "}";
+      ",\"stealthSecs\":" + String(autoStealthMs / 1000UL) + "}";
     webServer.send(200, "application/json", json);
   });
 
@@ -984,7 +986,7 @@ void setup() {
   apPass = prefs.getString("apPass", DEFAULT_AP_PASS);
   screenBrightness = prefs.getUChar("bright", 128);
   screenRotation = prefs.getUChar("rot", 1);
-  autoStealth = prefs.getBool("autoStealth", true);
+  autoStealthMs = prefs.getULong("stealthMs", 30000);
   autoStopMs = prefs.getULong("autoStop", 90000);
   promoSsid   = prefs.getString("pSsid", promoSsid);
   promoName   = prefs.getString("pName", promoName);
@@ -1058,8 +1060,8 @@ void loop() {
     drawScreen();
   }
 
-  // Pocket Auto-Stealth: blank screen after 10s of inactivity (wakes on input or button)
-  if (autoStealth && screenOn && !pendingCardLock && (millis() - lastScreenWakeMs >= AUTO_STEALTH_MS)) {
+  // Pocket Auto-Stealth: blank screen after configurable timeout (default 30s; wakes on input or button)
+  if (autoStealthMs > 0 && screenOn && !pendingCardLock && (millis() - lastScreenWakeMs >= autoStealthMs)) {
     screenOn = false;
     M5.Display.setBrightness(0);
   }

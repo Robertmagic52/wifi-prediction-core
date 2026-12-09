@@ -960,8 +960,15 @@
             </select>
           </div>
           <div class="sheet-row">
-            <span>Auto-Stealth (10s Screen Off)</span>
-            <input type="checkbox" id="chkAutoStealth" checked style="width:20px;height:20px;accent-color:#30d158;">
+            <span>Screen Auto-Off</span>
+            <select id="autoStealthSelect" class="sheet-select">
+              <option value="0">Never</option>
+              <option value="10">10s</option>
+              <option value="15">15s</option>
+              <option value="30" selected>30s</option>
+              <option value="60">60s</option>
+              <option value="120">2m</option>
+            </select>
           </div>
           <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
         </div>
@@ -2871,12 +2878,12 @@
       saveSettingsToCloud();
     });
 
-    const chkAutoStealth = document.getElementById("chkAutoStealth");
-    const savedAutoStealth = localStorage.getItem("magic_auto_stealth");
-    if (savedAutoStealth !== null) chkAutoStealth.checked = savedAutoStealth !== "0";
-    chkAutoStealth.addEventListener("change", () => {
-      localStorage.setItem("magic_auto_stealth", chkAutoStealth.checked ? "1" : "0");
-      sendCoreCommand("AUTOSTEALTH:" + (chkAutoStealth.checked ? "1" : "0"));
+    const autoStealthSelect = document.getElementById("autoStealthSelect");
+    const savedStealthSecs = localStorage.getItem("magic_stealth_secs");
+    if (savedStealthSecs !== null) autoStealthSelect.value = savedStealthSecs;
+    autoStealthSelect.addEventListener("change", () => {
+      localStorage.setItem("magic_stealth_secs", autoStealthSelect.value);
+      sendCoreCommand("AUTOSTEALTH:" + autoStealthSelect.value);
       saveSettingsToCloud();
     });
 
