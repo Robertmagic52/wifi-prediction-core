@@ -541,6 +541,66 @@ void processBleCommand(String input) {
     prefs.end();
     return;
   }
+  if (input.startsWith("PROMO:SSID:")) {
+    String v = input.substring(11); v.trim();
+    if (v.length() > 0) {
+      promoSsid = v.substring(0, 31);
+      prefs.begin("hacker", false); prefs.putString("pSsid", promoSsid); prefs.end();
+      if (promoMode) enablePromoMode(); else drawScreen();
+    }
+    return;
+  }
+  if (input.startsWith("PROMO:NAME:")) {
+    String v = input.substring(11); v.trim();
+    if (v.length() > 0) { promoName = v; prefs.begin("hacker", false); prefs.putString("pName", promoName); prefs.end(); }
+    return;
+  }
+  if (input.startsWith("PROMO:BIO:")) {
+    promoBio = input.substring(10); promoBio.trim();
+    prefs.begin("hacker", false); prefs.putString("pBio", promoBio); prefs.end();
+    return;
+  }
+  if (input.startsWith("PROMO:SOC:")) {
+    promoSocial = input.substring(10); promoSocial.trim();
+    prefs.begin("hacker", false); prefs.putString("pSocial", promoSocial); prefs.end();
+    return;
+  }
+  if (input.startsWith("PROMO:WEB:")) {
+    promoWeb = input.substring(10); promoWeb.trim();
+    prefs.begin("hacker", false); prefs.putString("pWeb", promoWeb); prefs.end();
+    return;
+  }
+  if (input.startsWith("PROMO:PHN:")) {
+    promoPhone = input.substring(10); promoPhone.trim();
+    prefs.begin("hacker", false); prefs.putString("pPhone", promoPhone); prefs.end();
+    return;
+  }
+  if (input.startsWith("PROMO:EML:")) {
+    promoEmail = input.substring(10); promoEmail.trim();
+    prefs.begin("hacker", false); prefs.putString("pEmail", promoEmail); prefs.end();
+    return;
+  }
+  if (input.startsWith("PROMO:LBL:")) {
+    String spec = input.substring(10);
+    String parts[4]; int p = 0, idx = 0;
+    while (idx < 4) {
+      int bar = spec.indexOf('|', p);
+      if (bar == -1) { parts[idx++] = spec.substring(p); break; }
+      parts[idx++] = spec.substring(p, bar);
+      p = bar + 1;
+    }
+    if (idx > 0 && parts[0].length() > 0) promoSocialLbl = parts[0];
+    if (idx > 1 && parts[1].length() > 0) promoWebLbl    = parts[1];
+    if (idx > 2 && parts[2].length() > 0) promoPhoneLbl  = parts[2];
+    if (idx > 3 && parts[3].length() > 0) promoEmailLbl  = parts[3];
+    prefs.begin("hacker", false);
+    prefs.putString("pSocialL", promoSocialLbl);
+    prefs.putString("pWebL", promoWebLbl);
+    prefs.putString("pPhoneL", promoPhoneLbl);
+    prefs.putString("pEmailL", promoEmailLbl);
+    prefs.end();
+    return;
+  }
   if (input.startsWith("PROMO:CFG:")) {
     String spec = input.substring(10);
     String parts[11];

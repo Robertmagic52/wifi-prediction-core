@@ -2482,14 +2482,16 @@
       try {
         if (auraBleDev && auraBleDev.connected) {
           await auraBleDev.write(SERVICE_UUID, CHAR_UUID, text);
-          return;
+          return true;
         }
-        if (isBleConnected()) {
+        if (bleWriteChar) {
           await bleWriteChar.writeValue(new TextEncoder().encode(text));
+          return true;
         }
       } catch (err) {
         console.error("BLE write error:", err);
       }
+      return false;
     }
 
     document.getElementById("btnBleConnect").addEventListener("click", async () => {
@@ -2600,11 +2602,13 @@
     }
 
     async function sendCoreCommand(text) {
-      if (!text) return;
+      if (!text) return false;
       if (shouldUseWifi()) {
         try {
-          const res = await fetch(`${getLocalBaseUrl()}/api/cmd?cmd=${encodeURIComponent(text)}`, {
+          const res = await fetch(`${getLocalBaseUrl()}/api/cmd`, {
             method: "POST",
+            headers: { "Content-Type": "text/plain" },
+            body: text,
             cache: "no-store"
           });
           if (res.ok) return true;
@@ -2613,8 +2617,7 @@
         }
       }
       if (isBleConnected()) {
-        await sendBleCommand(text);
-        return true;
+        return await sendBleCommand(text);
       }
       return false;
     }
@@ -3168,17 +3171,46 @@
       document.getElementById("promoPreviewModal").style.display = "none";
     });
 
+    async function pushPromoConfigToCore() {
+      const clean = v => String(v || "").replace(/\|/g, " ").trim();
+      promoFields.forEach(([id, key]) => {
+        localStorage.setItem(key, clean(document.getElementById(id).value));
+      });
+      const cmds = [
+        "PROMO:SSID:" + clean(document.getElementById("promoSsidIn").value),
+        "PROMO:NAME:" + clean(document.getElementById("promoNameIn").value),
+        "PROMO:BIO:"  + clean(document.getElementById("promoBioIn").value),
+        "PROMO:SOC:"  + clean(document.getElementById("promoSocialIn").value),
+        "PROMO:WEB:"  + clean(document.getElementById("promoWebIn").value),
+        "PROMO:PHN:"  + clean(document.getElementById("promoPhoneIn").value),
+        "PROMO:EML:"  + clean(document.getElementById("promoEmailIn").value),
+        "PROMO:LBL:"  + [
+          clean(document.getElementById("promoSocialLblIn").value),
+          clean(document.getElementById("promoWebLblIn").value),
+          clean(document.getElementById("promoPhoneLblIn").value),
+          clean(document.getElementById("promoEmailLblIn").value)
+        ].join("|")
+      ];
+      let anyOk = false;
+      for (const c of cmds) {
+        const ok = await sendCoreCommand(c);
+        if (ok) anyOk = true;
+        await new Promise(r => setTimeout(r, 45));
+      }
+      return anyOk;
+    }
+
     document.getElementById("btnSavePromo").addEventListener("click", async () => {
-      const cmd = buildPromoCfgCmd();
       saveSettingsToCloud();
-      const ok = await sendCoreCommand(cmd);
+      const ok = await pushPromoConfigToCore();
       alert(ok ? "Promo Card saved to M5Stack Core!" : "Saved locally! Connect to Core to push.");
     });
     document.getElementById("btnPromoOn").addEventListener("click", async () => {
-      await sendCoreCommand(buildPromoCfgCmd());
-      await new Promise(r => setTimeout(r, 150));
+      const saved = await pushPromoConfigToCore();
+      if (!saved) return alert("Connect to M5Stack Core (Wi-Fi or BLE) first!");
+      await new Promise(r => setTimeout(r, 120));
       const ok = await sendCoreCommand("PROMO:ON");
-      alert(ok ? "Promo Mode ON! Tap the #1 top open Wi-Fi to open your Promo Card." : "Connect to Core first.");
+      alert(ok ? "Promo Mode ON! Tap the #1 top open Wi-Fi to open your Promo Card." : "Failed to start Promo Mode.");
     });
     document.getElementById("btnPromoOff").addEventListener("click", async () => {
       const ok = await sendCoreCommand("PROMO:OFF");
