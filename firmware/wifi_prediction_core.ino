@@ -343,15 +343,18 @@ void enablePromoMode() {
   delay(80);
   esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
 
-  // Cap base at 16 chars so ". " (2) + 0..6 leading spaces + 16 + 0..7 trailing spaces <= 31 bytes
-  // guaranteeing all 49 extra open SSIDs are 100% unique and sort strictly BELOW the #1 real AP!
+  // Pack maximum invisible spaces at the END and minimum spaces at the START
   String pBase = cleanPromo;
-  if (pBase.length() > 16) pBase = pBase.substring(0, 16);
+  if (pBase.length() > 17) pBase = pBase.substring(0, 17);
   ssidCount = 49;
   beaconIndex = 0;
+  int avail = 32 - 2 - (int)pBase.length();
+  int leadMax = 0;
+  while ((leadMax + 1) * max(1, avail - leadMax + 1) < ssidCount && leadMax < 7) leadMax++;
+  int trailBuckets = max(1, avail - leadMax + 1);
   for (int i = 0; i < ssidCount; i++) {
-    int extraSpaces = (i / 8); // 0..6 spaces after ". "
-    int trail = i % 8;         // 0..7 trailing spaces
+    int extraSpaces = i / trailBuckets;
+    int trail = i % trailBuckets;
     String line = ". ";
     for (int s = 0; s < extraSpaces; s++) line += ' ';
     line += pBase;
@@ -425,9 +428,13 @@ void triggerFlood(String phrase) {
 
   ssidCount = MAX_SSIDS; // 50 unnumbered unique SSIDs starting with ". "
   beaconIndex = 0;
+  int avail = 32 - 2 - (int)phrase.length();
+  int leadMax = 0;
+  while ((leadMax + 1) * max(1, avail - leadMax + 1) < ssidCount && leadMax < 7) leadMax++;
+  int trailBuckets = max(1, avail - leadMax + 1);
   for (int i = 0; i < ssidCount; i++) {
-    int extraSpaces = (i / 8); // 0..6 spaces after ". "
-    int trail = i % 8;         // 0..7 trailing spaces
+    int extraSpaces = i / trailBuckets; // Minimum possible leading spaces
+    int trail = i % trailBuckets;       // Maximum invisible trailing spaces at the end
     String line = ". ";
     for (int s = 0; s < extraSpaces; s++) line += ' ';
     line += phrase;
