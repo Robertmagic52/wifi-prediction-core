@@ -28,6 +28,7 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
+#include <SPIFFS.h>
 #include "esp_wifi.h"
 #include <NimBLEDevice.h>
 #include "web_app.h"
@@ -86,13 +87,130 @@ bool promoFloodEnabled = false; // Default false = 1 clean joinable Promo Wi-Fi;
 bool promoMode = false;
 unsigned long lastBeaconMs = 0;
 
-// Live API Monitor state (populated over BLE from Aura Browser when 2x BtnB is active)
+// Side Mode (2x BtnB opens active mode; Hold A+B cycles mode on the fly)
+// 0 = API Monitor, 1 = Anagram, 2 = Crib
+uint8_t sideMode = 0;
+bool sideModeActive = false;
+unsigned long modeComboStartMs = 0;
+bool modeComboHandled = false;
+
+// Live API Monitor state (populated over BLE from Aura Browser)
 #define MAX_MONITOR_APIS 8
-bool apiMonitorMode = false;
 String apiNames[MAX_MONITOR_APIS];
 String apiValues[MAX_MONITOR_APIS];
 int apiCount = 0;
 int apiIndex = 0;
+
+// Crib state
+String cribText = "Set your crib in Settings -> Modes";
+int cribScroll = 0;
+
+// Progressive Anagram state (up to 24 words)
+#define MAX_ANAG_WORDS 24
+String anagRaw = "CIRCLE,CROSS,WAVES,SQUARE,STAR";
+String anagWords[MAX_ANAG_WORDS];
+int anagCount = 0;
+uint32_t anagMask = 0;       // bitmask of remaining candidate words
+uint32_t anagMaskHist[16];
+int anagHistDepth = 0;
+char anagAsked[26];
+int anagAskedCount = 0;
+char anagCurrentLetter = 0;
+char anagLastAction = 0;     // 0=start(white), 'Y'=green, 'N'=red
+
+// Built-in Speaker Audio Clips (stored on SPIFFS flash - no SD card needed)
+uint8_t sfxVolume = 200;
+uint8_t* wavBuf = nullptr;
+size_t wavBufLen = 0;
+File audioUploadFile;
+String audioUploadPath = "";
+
+void parseAnagramList(const String& raw) {
+  anagCount = 0;
+  int p = 0;
+  while (anagCount < MAX_ANAG_WORDS && p < (int)raw.length()) {
+    int sep = raw.indexOf(',', p);
+    int nl = raw.indexOf('\n', p);
+    if (nl >= 0 && (sep < 0 || nl < sep)) sep = nl;
+    if (sep < 0) sep = raw.length();
+    String w = raw.substring(p, sep);
+    w.trim();
+    if (w.length() > 0) anagWords[anagCount++] = w;
+    p = sep + 1;
+  }
+}
+
+void computeNextAnagramLetter() {
+  anagCurrentLetter = 0;
+  int rem = 0;
+  for (int i = 0; i < anagCount; i++) if (anagMask & (1UL << i)) rem++;
+  if (rem <= 1) return;
+
+  int bestDiff = 9999;
+  char bestCh = 0;
+  for (char ch = 'A'; ch <= 'Z'; ch++) {
+    bool already = false;
+    for (int k = 0; k < anagAskedCount; k++) if (anagAsked[k] == ch) { already = true; break; }
+    if (already) continue;
+    int yesCnt = 0;
+    for (int i = 0; i < anagCount; i++) {
+      if (!(anagMask & (1UL << i))) continue;
+      String u = anagWords[i]; u.toUpperCase();
+      if (u.indexOf(ch) >= 0) yesCnt++;
+    }
+    if (yesCnt == 0 || yesCnt == rem) continue;
+    int diff = abs((yesCnt * 2) - rem);
+    if (diff < bestDiff) { bestDiff = diff; bestCh = ch; }
+  }
+  anagCurrentLetter = bestCh;
+}
+
+void resetAnagram() {
+  parseAnagramList(anagRaw);
+  anagMask = (anagCount >= 32) ? 0xFFFFFFFFUL : ((1UL << anagCount) - 1UL);
+  anagHistDepth = 0;
+  anagAskedCount = 0;
+  anagLastAction = 0;
+  computeNextAnagramLetter();
+}
+
+String getSingleAnagramWord() {
+  int found = -1, cnt = 0;
+  for (int i = 0; i < anagCount; i++) {
+    if (anagMask & (1UL << i)) { found = i; cnt++; }
+  }
+  return (cnt == 1 && found >= 0) ? anagWords[found] : "";
+}
+
+String sanitizeClipName(String name) {
+  name.trim();
+  String out = "";
+  for (int i = 0; i < (int)name.length() && out.length() < 20; i++) {
+    char c = name[i];
+    if (isalnum(c) || c == '_' || c == '-') out += (char)tolower(c);
+  }
+  if (out.length() == 0) out = "clip1";
+  return out;
+}
+
+bool playAudioClip(const String& rawName) {
+  String path = "/sfx_" + sanitizeClipName(rawName) + ".wav";
+  if (!SPIFFS.exists(path)) return false;
+  File f = SPIFFS.open(path, "r");
+  if (!f) return false;
+  size_t sz = f.size();
+  if (sz < 44 || sz > 220000) { f.close(); return false; }
+  M5.Speaker.stop();
+  if (wavBuf) { free(wavBuf); wavBuf = nullptr; wavBufLen = 0; }
+  wavBuf = (uint8_t*)malloc(sz);
+  if (!wavBuf) { f.close(); return false; }
+  f.read(wavBuf, sz);
+  f.close();
+  wavBufLen = sz;
+  M5.Speaker.setVolume(sfxVolume);
+  M5.Speaker.playWav(wavBuf, wavBufLen);
+  return true;
+}
 String promoSsid   = "Robert Dolan Magic";
 String promoName   = "Robert Dolan";
 String promoBio    = "Close-Up Magician & Mentalist";
@@ -209,9 +327,11 @@ void drawScreen() {
 
   // Top Status Bar
   M5.Display.setCursor(8, 8);
-  if (apiMonitorMode) {
+  if (sideModeActive) {
     M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
-    M5.Display.print("API MONITOR");
+    if (sideMode == 0) M5.Display.print("API MONITOR");
+    else if (sideMode == 1) M5.Display.print("ANAGRAM");
+    else M5.Display.print("CRIB");
   } else if (promoMode) {
     M5.Display.setTextColor(TFT_MAGENTA, TFT_BLACK);
     M5.Display.print(promoFloodEnabled ? "PROMO 50x" : "PROMO 1x");
@@ -258,26 +378,69 @@ void drawScreen() {
     int tx = max(8, (w - (int)flashBannerMsg.length() * 18) / 2);
     M5.Display.setCursor(tx, (h / 2) - 18);
     M5.Display.print(flashBannerMsg);
-  } else if (apiMonitorMode) {
-    if (apiCount == 0) {
-      M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
-      M5.Display.setTextSize(2);
-      M5.Display.setCursor(8, 64);
-      M5.Display.println("Waiting for APIs...");
-      M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-      M5.Display.setCursor(8, 96);
-      M5.Display.println("Connect BLE in Aura");
+  } else if (sideModeActive) {
+    if (sideMode == 0) {
+      // API Monitor
+      if (apiCount == 0) {
+        M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
+        M5.Display.setTextSize(2);
+        M5.Display.setCursor(8, 64);
+        M5.Display.println("Waiting for APIs...");
+        M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+        M5.Display.setCursor(8, 96);
+        M5.Display.println("Connect BLE in Aura");
+      } else {
+        if (apiIndex >= apiCount) apiIndex = 0;
+        M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
+        M5.Display.setTextSize(2);
+        M5.Display.setCursor(8, 44);
+        M5.Display.printf("%d/%d %s", apiIndex + 1, apiCount, apiNames[apiIndex].substring(0, isPortrait ? 14 : 20).c_str());
+        M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+        String val = apiValues[apiIndex];
+        M5.Display.setTextSize(val.length() <= 10 ? 3 : 2);
+        M5.Display.setCursor(8, 84);
+        M5.Display.println(val.substring(0, 32));
+      }
+    } else if (sideMode == 1) {
+      // Progressive Anagram (White=Start, Green=YES, Red=NO)
+      String reveal = getSingleAnagramWord();
+      if (reveal.length() > 0) {
+        M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
+        M5.Display.setTextSize(2);
+        M5.Display.setCursor(8, 48);
+        M5.Display.println("REVEAL (BtnB=SEND):");
+        M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+        M5.Display.setTextSize(reveal.length() <= 11 ? 3 : 2);
+        M5.Display.setCursor(8, 86);
+        M5.Display.println(reveal);
+      } else if (anagCurrentLetter != 0) {
+        uint16_t col = (anagLastAction == 'Y') ? TFT_GREEN : ((anagLastAction == 'N') ? TFT_RED : TFT_WHITE);
+        M5.Display.setTextDatum(middle_center);
+        M5.Display.setTextColor(col, TFT_BLACK);
+        M5.Display.setTextSize(7);
+        String chStr = String(anagCurrentLetter);
+        M5.Display.drawString(chStr, w / 2, (h / 2) - 4);
+        M5.Display.setTextDatum(top_left);
+      } else {
+        M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
+        M5.Display.setTextSize(2);
+        M5.Display.setCursor(8, 76);
+        M5.Display.println("No match (BtnB=Undo)");
+      }
     } else {
-      if (apiIndex >= apiCount) apiIndex = 0;
-      M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
-      M5.Display.setTextSize(2);
-      M5.Display.setCursor(8, 44);
-      M5.Display.printf("%d/%d %s", apiIndex + 1, apiCount, apiNames[apiIndex].substring(0, isPortrait ? 14 : 20).c_str());
+      // Crib Viewer
       M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
-      String val = apiValues[apiIndex];
-      M5.Display.setTextSize(val.length() <= 10 ? 3 : 2);
-      M5.Display.setCursor(8, 84);
-      M5.Display.println(val.substring(0, 32));
+      M5.Display.setTextSize(2);
+      int charsPerLine = isPortrait ? 18 : 25;
+      int maxLines = isPortrait ? 10 : 6;
+      int startChar = cribScroll * charsPerLine;
+      if (startChar >= (int)cribText.length()) { cribScroll = 0; startChar = 0; }
+      for (int ln = 0; ln < maxLines; ln++) {
+        int pos = startChar + ln * charsPerLine;
+        if (pos >= (int)cribText.length()) break;
+        M5.Display.setCursor(8, 42 + ln * 22);
+        M5.Display.println(cribText.substring(pos, min((int)cribText.length(), pos + charsPerLine)));
+      }
     }
   } else if (pendingCardLock || (selectedSuit >= 0 || selectedValue > 0)) {
     M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
@@ -316,15 +479,27 @@ void drawScreen() {
   M5.Display.setTextDatum(top_center);
   M5.Display.setTextSize(1);
   M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  const char* modeLbl = (sideMode == 0) ? "2x:API" : ((sideMode == 1) ? "2x:Anag" : "2x:Crib");
   M5.Display.drawString("2x:Stop", colA, h - 36);
-  M5.Display.drawString(apiMonitorMode ? "2x:Exit" : "2x:API", colB, h - 36);
+  M5.Display.drawString(sideModeActive ? "2x:Exit" : modeLbl, colB, h - 36);
   M5.Display.drawString("2x:Dim",  colC, h - 36);
   M5.Display.setTextSize(2);
   M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  if (apiMonitorMode) {
-    M5.Display.drawString("<Prev", colA, h - 22);
-    M5.Display.drawString("SEND",  colB, h - 22);
-    M5.Display.drawString("Next>", colC, h - 22);
+  if (sideModeActive) {
+    if (sideMode == 0) {
+      M5.Display.drawString("<Prev", colA, h - 22);
+      M5.Display.drawString("SEND",  colB, h - 22);
+      M5.Display.drawString("Next>", colC, h - 22);
+    } else if (sideMode == 1) {
+      String rev = getSingleAnagramWord();
+      M5.Display.drawString("NO", colA, h - 22);
+      M5.Display.drawString(rev.length() > 0 ? "SEND" : "Undo", colB, h - 22);
+      M5.Display.drawString("YES", colC, h - 22);
+    } else {
+      M5.Display.drawString("Up",   colA, h - 22);
+      M5.Display.drawString("Exit", colB, h - 22);
+      M5.Display.drawString("Down", colC, h - 22);
+    }
   } else {
     M5.Display.drawString(isPortrait ? "[S]" : "[Suit]", colA, h - 22);
     M5.Display.drawString("[+5]", colB, h - 22);
@@ -590,6 +765,49 @@ void processBleCommand(String input) {
     if (promoMode) enablePromoMode();
     return;
   }
+  if (input.startsWith("MODE:")) {
+    int m = input.substring(5).toInt();
+    if (m >= 0 && m <= 2) {
+      sideMode = (uint8_t)m;
+      prefs.begin("hacker", false); prefs.putUChar("sideMode", sideMode); prefs.end();
+      if (sideMode == 1) resetAnagram();
+      triggerFlashBanner(sideMode == 0 ? "MODE: API" : (sideMode == 1 ? "MODE: ANAG" : "MODE: CRIB"), TFT_CYAN, 900);
+    }
+    return;
+  }
+  if (input.startsWith("CRIB:")) {
+    cribText = input.substring(5);
+    cribScroll = 0;
+    prefs.begin("hacker", false); prefs.putString("crib", cribText); prefs.end();
+    if (sideModeActive && sideMode == 2) wakeScreen();
+    return;
+  }
+  if (input.startsWith("ANAG:")) {
+    anagRaw = input.substring(5);
+    prefs.begin("hacker", false); prefs.putString("anag", anagRaw); prefs.end();
+    resetAnagram();
+    if (sideModeActive && sideMode == 1) wakeScreen();
+    return;
+  }
+  if (input.startsWith("SFX:PLAY:")) {
+    playAudioClip(input.substring(9));
+    return;
+  }
+  if (input.equalsIgnoreCase("SFX:STOP")) {
+    M5.Speaker.stop();
+    return;
+  }
+  if (input.startsWith("SFX:VOL:")) {
+    sfxVolume = (uint8_t)constrain(input.substring(8).toInt(), 0, 255);
+    prefs.begin("hacker", false); prefs.putUChar("vol", sfxVolume); prefs.end();
+    M5.Speaker.setVolume(sfxVolume);
+    return;
+  }
+  if (input.startsWith("SFX:DEL:")) {
+    String path = "/sfx_" + sanitizeClipName(input.substring(8)) + ".wav";
+    if (SPIFFS.exists(path)) SPIFFS.remove(path);
+    return;
+  }
   if (input.startsWith("API:SET:")) {
     // Format: API:SET:idx|total|name|value
     String spec = input.substring(8);
@@ -606,7 +824,7 @@ void processBleCommand(String input) {
         apiNames[idx] = nm;
         apiValues[idx] = vl;
       }
-      if (apiMonitorMode) wakeScreen();
+      if (sideModeActive && sideMode == 0) wakeScreen();
     }
     return;
   }
@@ -871,6 +1089,27 @@ void handlePhysicalButtons() {
     }
   }
 
+  // --- ON-THE-FLY SIDE MODE SWITCH: Hold Button A + Button B together for 0.6s ---
+  if (M5.BtnA.isPressed() && M5.BtnB.isPressed()) {
+    if (modeComboStartMs == 0) modeComboStartMs = millis();
+    if (!modeComboHandled && (millis() - modeComboStartMs >= 600)) {
+      modeComboHandled = true;
+      sideMode = (sideMode + 1) % 3;
+      prefs.begin("hacker", false); prefs.putUChar("sideMode", sideMode); prefs.end();
+      if (sideMode == 1) resetAnagram();
+      if (sideModeActive && sideMode == 0 && pNotifyChar != nullptr) {
+        pNotifyChar->setValue("API:ON"); pNotifyChar->notify();
+      }
+      triggerFlashBanner(sideMode == 0 ? "MODE: API" : (sideMode == 1 ? "MODE: ANAG" : "MODE: CRIB"), TFT_CYAN, 900);
+    }
+    return;
+  } else {
+    modeComboStartMs = 0;
+    if (modeComboHandled && !M5.BtnA.isPressed() && !M5.BtnB.isPressed()) {
+      modeComboHandled = false;
+    }
+  }
+
   // Wake screen on any physical button activity
   if (M5.BtnA.wasPressed() || M5.BtnB.wasPressed() || M5.BtnC.wasPressed()) {
     if (!screenOn) {
@@ -884,7 +1123,7 @@ void handlePhysicalButtons() {
   if (M5.BtnA.wasDoubleClicked()) {
     // Combined Stop & Clear
     bool wasTx = isBroadcasting;
-    apiMonitorMode = false;
+    sideModeActive = false;
     isBroadcasting = false;
     isPromoFlood = false;
     ssidCount = 0;
@@ -897,10 +1136,12 @@ void handlePhysicalButtons() {
     return;
   }
   if (M5.BtnB.wasDoubleClicked()) {
-    // Toggle Live API Monitor Mode (requests live API stream over BLE from Aura)
-    apiMonitorMode = !apiMonitorMode;
+    // Toggle Active Side Mode (API / Anagram / Crib)
+    sideModeActive = !sideModeActive;
+    if (sideModeActive && sideMode == 1) resetAnagram();
+    if (sideModeActive && sideMode == 2) cribScroll = 0;
     if (pNotifyChar != nullptr) {
-      pNotifyChar->setValue(apiMonitorMode ? "API:ON" : "API:OFF");
+      pNotifyChar->setValue((sideModeActive && sideMode == 0) ? "API:ON" : "API:OFF");
       pNotifyChar->notify();
     }
     wakeScreen();
@@ -925,24 +1166,63 @@ void handlePhysicalButtons() {
     return;
   }
 
-  // --- API MONITOR MODE BUTTONS ---
-  if (apiMonitorMode) {
-    if (M5.BtnA.wasSingleClicked() && apiCount > 0) {
-      apiIndex = (apiIndex - 1 + apiCount) % apiCount;
-      wakeScreen();
-    }
-    if (M5.BtnC.wasSingleClicked() && apiCount > 0) {
-      apiIndex = (apiIndex + 1) % apiCount;
-      wakeScreen();
-    }
-    if (M5.BtnB.wasSingleClicked() && apiCount > 0) {
-      String val = apiValues[apiIndex];
-      val.trim();
-      if (val.length() > 0 && val != "Loading...") {
-        apiMonitorMode = false;
-        if (pNotifyChar != nullptr) { pNotifyChar->setValue("API:OFF"); pNotifyChar->notify(); }
-        triggerFlood(val);
+  // --- ACTIVE SIDE MODE BUTTONS ---
+  if (sideModeActive) {
+    if (sideMode == 0) {
+      // API Monitor
+      if (M5.BtnA.wasSingleClicked() && apiCount > 0) {
+        apiIndex = (apiIndex - 1 + apiCount) % apiCount;
+        wakeScreen();
       }
+      if (M5.BtnC.wasSingleClicked() && apiCount > 0) {
+        apiIndex = (apiIndex + 1) % apiCount;
+        wakeScreen();
+      }
+      if (M5.BtnB.wasSingleClicked() && apiCount > 0) {
+        String val = apiValues[apiIndex];
+        val.trim();
+        if (val.length() > 0 && val != "Loading...") {
+          sideModeActive = false;
+          if (pNotifyChar != nullptr) { pNotifyChar->setValue("API:OFF"); pNotifyChar->notify(); }
+          triggerFlood(val);
+        }
+      }
+    } else if (sideMode == 1) {
+      // Progressive Anagram: BtnA = NO, BtnC = YES, BtnB = Undo (or SEND when 1 word left)
+      String rev = getSingleAnagramWord();
+      if (M5.BtnB.wasSingleClicked()) {
+        if (rev.length() > 0) {
+          sideModeActive = false;
+          triggerFlood(rev);
+        } else if (anagHistDepth > 0) {
+          anagHistDepth--;
+          anagMask = anagMaskHist[anagHistDepth];
+          if (anagAskedCount > 0) anagAskedCount--;
+          anagLastAction = 0;
+          computeNextAnagramLetter();
+          wakeScreen();
+        }
+      } else if ((M5.BtnA.wasSingleClicked() || M5.BtnC.wasSingleClicked()) && anagCurrentLetter != 0) {
+        bool isYes = M5.BtnC.wasSingleClicked();
+        if (anagHistDepth < 16) anagMaskHist[anagHistDepth++] = anagMask;
+        if (anagAskedCount < 26) anagAsked[anagAskedCount++] = anagCurrentLetter;
+        uint32_t nextMask = 0;
+        for (int i = 0; i < anagCount; i++) {
+          if (!(anagMask & (1UL << i))) continue;
+          String u = anagWords[i]; u.toUpperCase();
+          bool has = (u.indexOf(anagCurrentLetter) >= 0);
+          if (has == isYes) nextMask |= (1UL << i);
+        }
+        anagMask = nextMask;
+        anagLastAction = isYes ? 'Y' : 'N';
+        computeNextAnagramLetter();
+        wakeScreen();
+      }
+    } else {
+      // Crib Viewer: BtnA = Up, BtnC = Down, BtnB = Exit
+      if (M5.BtnA.wasSingleClicked() && cribScroll > 0) { cribScroll--; wakeScreen(); }
+      if (M5.BtnC.wasSingleClicked()) { cribScroll++; wakeScreen(); }
+      if (M5.BtnB.wasSingleClicked()) { sideModeActive = false; wakeScreen(); }
     }
     return;
   }
@@ -1142,6 +1422,55 @@ void setupLocalServer() {
       webServer.send(400, "application/json", "{\"ok\":false,\"error\":\"empty\"}");
     }
   };
+  webServer.on("/api/audio/list", HTTP_GET, []() {
+    webServer.sendHeader("Access-Control-Allow-Origin", "*");
+    String json = "[";
+    File root = SPIFFS.open("/");
+    bool first = true;
+    if (root && root.isDirectory()) {
+      File f = root.openNextFile();
+      while (f) {
+        String n = String(f.name());
+        if (n.startsWith("/")) n = n.substring(1);
+        if (n.startsWith("sfx_") && n.endsWith(".wav")) {
+          String clip = n.substring(4, n.length() - 4);
+          if (!first) json += ",";
+          json += "\"" + clip + "\"";
+          first = false;
+        }
+        f = root.openNextFile();
+      }
+    }
+    json += "]";
+    webServer.send(200, "application/json", json);
+  });
+
+  webServer.on("/api/audio", HTTP_OPTIONS, []() {
+    webServer.sendHeader("Access-Control-Allow-Origin", "*");
+    webServer.sendHeader("Access-Control-Allow-Methods", "POST,OPTIONS");
+    webServer.sendHeader("Access-Control-Allow-Headers", "*");
+    webServer.send(204, "text/plain", "");
+  });
+  webServer.on("/api/audio", HTTP_POST,
+    []() {
+      webServer.sendHeader("Access-Control-Allow-Origin", "*");
+      webServer.send(200, "application/json", "{\"ok\":true}");
+    },
+    []() {
+      HTTPUpload& up = webServer.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        String nm = webServer.hasArg("name") ? webServer.arg("name") : up.filename;
+        audioUploadPath = "/sfx_" + sanitizeClipName(nm) + ".wav";
+        if (SPIFFS.exists(audioUploadPath)) SPIFFS.remove(audioUploadPath);
+        audioUploadFile = SPIFFS.open(audioUploadPath, "w");
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        if (audioUploadFile) audioUploadFile.write(up.buf, up.currentSize);
+      } else if (up.status == UPLOAD_FILE_END) {
+        if (audioUploadFile) audioUploadFile.close();
+      }
+    }
+  );
+
   webServer.on("/api/cmd", HTTP_OPTIONS, []() {
     webServer.sendHeader("Access-Control-Allow-Origin", "*");
     webServer.sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
@@ -1200,6 +1529,8 @@ void setup() {
   M5.begin(cfg);
   M5.Display.setRotation(1);
   M5.Display.setBrightness(128);
+  M5.Speaker.begin();
+  SPIFFS.begin(true);
 
   // Set 0.6s hold threshold for subtracting values
   M5.BtnA.setHoldThresh(600);
@@ -1214,6 +1545,12 @@ void setup() {
   screenRotation = prefs.getUChar("rot", 1);
   autoStealthMs = prefs.getULong("stealthMs", 30000);
   autoStopMs = prefs.getULong("autoStop", 90000);
+  sideMode = prefs.getUChar("sideMode", 0);
+  cribText = prefs.getString("crib", cribText);
+  anagRaw = prefs.getString("anag", anagRaw);
+  sfxVolume = prefs.getUChar("vol", 200);
+  M5.Speaker.setVolume(sfxVolume);
+  resetAnagram();
   promoSsid   = prefs.getString("pSsid", promoSsid);
   promoFloodEnabled = prefs.getBool("pFlood", false);
   promoName   = prefs.getString("pName", promoName);
