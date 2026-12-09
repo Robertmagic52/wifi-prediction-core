@@ -1045,6 +1045,13 @@
 
         <div class="sheet-header">Promo Controls</div>
         <div class="sheet-group">
+          <div class="sheet-row">
+            <span>Promo Wi-Fi Count</span>
+            <select id="promoFloodSelect" class="sheet-select">
+              <option value="0" selected>1 (Best Join)</option>
+              <option value="1">50x Flood</option>
+            </select>
+          </div>
           <div class="sheet-row sheet-action" id="btnPreviewPromo">Preview Promo Card</div>
           <div class="sheet-row sheet-action" id="btnSavePromo">Save Promo Card to Core</div>
           <div class="sheet-row sheet-action" id="btnPromoOn" style="color:#30d158;">Enable Promo Mode (Open Wi-Fi)</div>
@@ -1168,8 +1175,8 @@
         <div class="sheet-header">5 · Core Physical Buttons (Pocket)</div>
         <div class="sheet-group">
           <div class="sheet-row"><span><strong>Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Next Suit / +5 / +1 (Hold = subtract)</span></div>
-          <div class="sheet-row"><span><strong>Double-Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Clear / Stop TX / Stealth Dim (On→Dim→Off)</span></div>
-          <div class="sheet-row"><span><strong>Hold A + C (0.8s)</strong></span><span style="color:#8e8e93;font-size:13px;">Toggle Promo Mode (50× Open Wi-Fi)</span></div>
+          <div class="sheet-row"><span><strong>Double-Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Stop &amp; Clear / API Monitor / Stealth Dim</span></div>
+          <div class="sheet-row"><span><strong>Hold A + C (0.8s)</strong></span><span style="color:#8e8e93;font-size:13px;">Toggle Promo Mode (Open Wi-Fi)</span></div>
         </div>
       </div>
 
@@ -2494,6 +2501,32 @@
       return false;
     }
 
+    // ================= LIVE API MONITOR BRIDGE (BLE -> CORE SCREEN) =================
+    let apiMonitorTimer = null;
+    async function pushApisToCoreScreen() {
+      if (!isBleConnected()) return;
+      await refreshAllApis();
+      const list = savedApis.slice(0, 8);
+      if (list.length === 0) {
+        await sendBleCommand("API:SET:0|0|No APIs|Add in API tab");
+        return;
+      }
+      for (let i = 0; i < list.length; i++) {
+        const nm = String(list[i].name || `API ${i + 1}`).replace(/\|/g, " ").slice(0, 20);
+        const vl = String(apiCache[list[i].url] || "Loading...").replace(/\|/g, " ").slice(0, 32);
+        await sendBleCommand(`API:SET:${i}|${list.length}|${nm}|${vl}`);
+        await new Promise(r => setTimeout(r, 70));
+      }
+    }
+    function startCoreApiMonitor() {
+      if (apiMonitorTimer) clearInterval(apiMonitorTimer);
+      pushApisToCoreScreen();
+      apiMonitorTimer = setInterval(pushApisToCoreScreen, 2500);
+    }
+    function stopCoreApiMonitor() {
+      if (apiMonitorTimer) { clearInterval(apiMonitorTimer); apiMonitorTimer = null; }
+    }
+
     document.getElementById("btnBleConnect").addEventListener("click", async () => {
       const btn = document.getElementById("btnBleConnect");
       try {
@@ -2509,6 +2542,8 @@
           );
           await auraBleDev.notify(SERVICE_UUID, NOTIFY_UUID, val => {
             const decoded = AuraKit.ble.text(val).trim();
+            if (decoded === "API:ON") { startCoreApiMonitor(); return; }
+            if (decoded === "API:OFF") { stopCoreApiMonitor(); return; }
             if (decoded.startsWith("STATUS:")) {
               const p = decoded.slice(7).split("|");
               updateCoreStatusUI({
@@ -3167,12 +3202,22 @@
       document.getElementById("promoPreviewModal").style.display = "none";
     });
 
+    const promoFloodSelect = document.getElementById("promoFloodSelect");
+    const savedPromoFlood = localStorage.getItem("magic_promo_flood");
+    if (savedPromoFlood !== null) promoFloodSelect.value = savedPromoFlood;
+    promoFloodSelect.addEventListener("change", () => {
+      localStorage.setItem("magic_promo_flood", promoFloodSelect.value);
+      sendCoreCommand("PROMO:FLOOD:" + promoFloodSelect.value);
+      saveSettingsToCloud();
+    });
+
     async function pushPromoConfigToCore() {
       const clean = v => String(v || "").replace(/\|/g, " ").trim();
       promoFields.forEach(([id, key]) => {
         localStorage.setItem(key, clean(document.getElementById(id).value));
       });
       const cmds = [
+        "PROMO:FLOOD:" + promoFloodSelect.value,
         "PROMO:SSID:" + clean(document.getElementById("promoSsidIn").value),
         "PROMO:NAME:" + clean(document.getElementById("promoNameIn").value),
         "PROMO:BIO:"  + clean(document.getElementById("promoBioIn").value),

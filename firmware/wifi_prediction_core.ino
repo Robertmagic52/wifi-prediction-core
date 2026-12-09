@@ -82,8 +82,17 @@ int ssidCount = 0;
 int beaconIndex = 0;
 bool isBroadcasting = false;
 bool isPromoFlood = false;
+bool promoFloodEnabled = false; // Default false = 1 clean joinable Promo Wi-Fi; true = 50x flood
 bool promoMode = false;
 unsigned long lastBeaconMs = 0;
+
+// Live API Monitor state (populated over BLE from Aura Browser when 2x BtnB is active)
+#define MAX_MONITOR_APIS 8
+bool apiMonitorMode = false;
+String apiNames[MAX_MONITOR_APIS];
+String apiValues[MAX_MONITOR_APIS];
+int apiCount = 0;
+int apiIndex = 0;
 String promoSsid   = "Robert Dolan Magic";
 String promoName   = "Robert Dolan";
 String promoBio    = "Close-Up Magician & Mentalist";
@@ -200,9 +209,12 @@ void drawScreen() {
 
   // Top Status Bar
   M5.Display.setCursor(8, 8);
-  if (promoMode) {
+  if (apiMonitorMode) {
+    M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
+    M5.Display.print("API MONITOR");
+  } else if (promoMode) {
     M5.Display.setTextColor(TFT_MAGENTA, TFT_BLACK);
-    M5.Display.print("PROMO");
+    M5.Display.print(promoFloodEnabled ? "PROMO 50x" : "PROMO 1x");
   } else if (isBroadcasting) {
     M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
     M5.Display.printf("TX (%d)", ssidCount);
@@ -238,7 +250,7 @@ void drawScreen() {
 
   M5.Display.drawFastHLine(0, 32, w, TFT_DARKGREY);
 
-  // Main Content: flash banner, card builder, or active peek/SSIDs
+  // Main Content: flash banner, API monitor, card builder, or active peek/SSIDs
   M5.Display.setCursor(8, 46);
   if (flashBannerMsg.length() > 0 && millis() < flashBannerUntilMs) {
     M5.Display.setTextColor(flashBannerColor, TFT_BLACK);
@@ -246,6 +258,27 @@ void drawScreen() {
     int tx = max(8, (w - (int)flashBannerMsg.length() * 18) / 2);
     M5.Display.setCursor(tx, (h / 2) - 18);
     M5.Display.print(flashBannerMsg);
+  } else if (apiMonitorMode) {
+    if (apiCount == 0) {
+      M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
+      M5.Display.setTextSize(2);
+      M5.Display.setCursor(8, 64);
+      M5.Display.println("Waiting for APIs...");
+      M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+      M5.Display.setCursor(8, 96);
+      M5.Display.println("Connect BLE in Aura");
+    } else {
+      if (apiIndex >= apiCount) apiIndex = 0;
+      M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
+      M5.Display.setTextSize(2);
+      M5.Display.setCursor(8, 44);
+      M5.Display.printf("%d/%d %s", apiIndex + 1, apiCount, apiNames[apiIndex].substring(0, isPortrait ? 14 : 20).c_str());
+      M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+      String val = apiValues[apiIndex];
+      M5.Display.setTextSize(val.length() <= 10 ? 3 : 2);
+      M5.Display.setCursor(8, 84);
+      M5.Display.println(val.substring(0, 32));
+    }
   } else if (pendingCardLock || (selectedSuit >= 0 || selectedValue > 0)) {
     M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
     M5.Display.setTextSize(2);
@@ -283,14 +316,20 @@ void drawScreen() {
   M5.Display.setTextDatum(top_center);
   M5.Display.setTextSize(1);
   M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  M5.Display.drawString("2x:Clr",  colA, h - 36);
-  M5.Display.drawString("2x:Stop", colB, h - 36);
+  M5.Display.drawString("2x:Stop", colA, h - 36);
+  M5.Display.drawString(apiMonitorMode ? "2x:Exit" : "2x:API", colB, h - 36);
   M5.Display.drawString("2x:Dim",  colC, h - 36);
   M5.Display.setTextSize(2);
   M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  M5.Display.drawString(isPortrait ? "[S]" : "[Suit]", colA, h - 22);
-  M5.Display.drawString("[+5]", colB, h - 22);
-  M5.Display.drawString("[+1]", colC, h - 22);
+  if (apiMonitorMode) {
+    M5.Display.drawString("<Prev", colA, h - 22);
+    M5.Display.drawString("SEND",  colB, h - 22);
+    M5.Display.drawString("Next>", colC, h - 22);
+  } else {
+    M5.Display.drawString(isPortrait ? "[S]" : "[Suit]", colA, h - 22);
+    M5.Display.drawString("[+5]", colB, h - 22);
+    M5.Display.drawString("[+1]", colC, h - 22);
+  }
   M5.Display.setTextDatum(top_left);
 }
 
@@ -345,27 +384,29 @@ void enablePromoMode() {
   delay(80);
   esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
 
-  // Pack maximum invisible spaces at the END and minimum spaces at the START
-  String pBase = cleanPromo;
-  if (pBase.length() > 17) pBase = pBase.substring(0, 17);
-  ssidCount = 49;
-  beaconIndex = 0;
-  int avail = 32 - 2 - (int)pBase.length();
-  int leadMax = 0;
-  while ((leadMax + 1) * max(1, avail - leadMax + 1) < ssidCount && leadMax < 7) leadMax++;
-  int trailBuckets = max(1, avail - leadMax + 1);
-  for (int i = 0; i < ssidCount; i++) {
-    int extraSpaces = i / trailBuckets;
-    int trail = i % trailBuckets;
-    String line = ". ";
-    for (int s = 0; s < extraSpaces; s++) line += ' ';
-    line += pBase;
-    for (int s = 0; s < trail; s++) line += ' ';
-    ssids[i] = line.substring(0, 32);
+  if (promoFloodEnabled) {
+    // Pack maximum invisible spaces at the END and minimum spaces at the START
+    String pBase = cleanPromo;
+    if (pBase.length() > 17) pBase = pBase.substring(0, 17);
+    ssidCount = 49;
+    beaconIndex = 0;
+    int avail = 32 - 2 - (int)pBase.length();
+    int leadMax = 0;
+    while ((leadMax + 1) * max(1, avail - leadMax + 1) < ssidCount && leadMax < 7) leadMax++;
+    int trailBuckets = max(1, avail - leadMax + 1);
+    for (int i = 0; i < ssidCount; i++) {
+      int extraSpaces = i / trailBuckets;
+      int trail = i % trailBuckets;
+      String line = ". ";
+      for (int s = 0; s < extraSpaces; s++) line += ' ';
+      line += pBase;
+      for (int s = 0; s < trail; s++) line += ' ';
+      ssids[i] = line.substring(0, 32);
+    }
+    isPromoFlood = true;
+    isBroadcasting = true;
+    broadcastStartMs = millis();
   }
-  isPromoFlood = true;
-  isBroadcasting = true;
-  broadcastStartMs = millis();
   wakeScreen();
 }
 
@@ -541,6 +582,32 @@ void processBleCommand(String input) {
     prefs.begin("hacker", false);
     prefs.putString("pVcf", promoCustomVcf);
     prefs.end();
+    return;
+  }
+  if (input.startsWith("PROMO:FLOOD:")) {
+    promoFloodEnabled = (input.substring(12).toInt() != 0);
+    prefs.begin("hacker", false); prefs.putBool("pFlood", promoFloodEnabled); prefs.end();
+    if (promoMode) enablePromoMode();
+    return;
+  }
+  if (input.startsWith("API:SET:")) {
+    // Format: API:SET:idx|total|name|value
+    String spec = input.substring(8);
+    int b1 = spec.indexOf('|');
+    int b2 = (b1 >= 0) ? spec.indexOf('|', b1 + 1) : -1;
+    int b3 = (b2 >= 0) ? spec.indexOf('|', b2 + 1) : -1;
+    if (b1 >= 0 && b2 >= 0 && b3 >= 0) {
+      int idx = spec.substring(0, b1).toInt();
+      int tot = constrain(spec.substring(b1 + 1, b2).toInt(), 0, MAX_MONITOR_APIS);
+      String nm = spec.substring(b2 + 1, b3);
+      String vl = spec.substring(b3 + 1);
+      apiCount = tot;
+      if (idx >= 0 && idx < MAX_MONITOR_APIS) {
+        apiNames[idx] = nm;
+        apiValues[idx] = vl;
+      }
+      if (apiMonitorMode) wakeScreen();
+    }
     return;
   }
   if (input.startsWith("PROMO:SSID:")) {
@@ -815,26 +882,67 @@ void handlePhysicalButtons() {
 
   // --- DOUBLE CLICKS (Utility Actions) ---
   if (M5.BtnA.wasDoubleClicked()) {
-    clearCardInput();
+    // Combined Stop & Clear
+    bool wasTx = isBroadcasting;
+    apiMonitorMode = false;
+    isBroadcasting = false;
+    isPromoFlood = false;
+    ssidCount = 0;
+    beaconIndex = 0;
+    selectedSuit = -1;
+    selectedValue = 0;
+    pendingCardLock = false;
+    if (pNotifyChar != nullptr) { pNotifyChar->setValue("API:OFF"); pNotifyChar->notify(); }
+    triggerFlashBanner(wasTx ? "STOPPED" : "CLEARED", wasTx ? TFT_ORANGE : TFT_YELLOW, 1200);
     return;
   }
   if (M5.BtnB.wasDoubleClicked()) {
-    stopBroadcast();
+    // Toggle Live API Monitor Mode (requests live API stream over BLE from Aura)
+    apiMonitorMode = !apiMonitorMode;
+    if (pNotifyChar != nullptr) {
+      pNotifyChar->setValue(apiMonitorMode ? "API:ON" : "API:OFF");
+      pNotifyChar->notify();
+    }
+    wakeScreen();
     return;
   }
   if (M5.BtnC.wasDoubleClicked()) {
-    stealthLevel = (stealthLevel + 1) % 3; // Normal -> Dim(10) -> Off(0)
+    stealthLevel = (stealthLevel + 1) % 3; // Normal -> Dim(22) -> Off(0)
     if (stealthLevel == 0) {
       screenOn = true;
+      lastScreenWakeMs = millis();
       M5.Display.setBrightness(screenBrightness);
       drawScreen();
     } else if (stealthLevel == 1) {
       screenOn = true;
-      M5.Display.setBrightness(10);
+      lastScreenWakeMs = millis();
+      M5.Display.setBrightness(22);
       drawScreen();
     } else {
       screenOn = false;
       M5.Display.setBrightness(0);
+    }
+    return;
+  }
+
+  // --- API MONITOR MODE BUTTONS ---
+  if (apiMonitorMode) {
+    if (M5.BtnA.wasSingleClicked() && apiCount > 0) {
+      apiIndex = (apiIndex - 1 + apiCount) % apiCount;
+      wakeScreen();
+    }
+    if (M5.BtnC.wasSingleClicked() && apiCount > 0) {
+      apiIndex = (apiIndex + 1) % apiCount;
+      wakeScreen();
+    }
+    if (M5.BtnB.wasSingleClicked() && apiCount > 0) {
+      String val = apiValues[apiIndex];
+      val.trim();
+      if (val.length() > 0 && val != "Loading...") {
+        apiMonitorMode = false;
+        if (pNotifyChar != nullptr) { pNotifyChar->setValue("API:OFF"); pNotifyChar->notify(); }
+        triggerFlood(val);
+      }
     }
     return;
   }
@@ -1107,6 +1215,7 @@ void setup() {
   autoStealthMs = prefs.getULong("stealthMs", 30000);
   autoStopMs = prefs.getULong("autoStop", 90000);
   promoSsid   = prefs.getString("pSsid", promoSsid);
+  promoFloodEnabled = prefs.getBool("pFlood", false);
   promoName   = prefs.getString("pName", promoName);
   promoBio    = prefs.getString("pBio", promoBio);
   promoSocial = prefs.getString("pSocial", promoSocial);
