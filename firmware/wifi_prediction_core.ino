@@ -87,9 +87,9 @@ unsigned long lastBeaconMs = 0;
 String promoSsid   = "Robert Dolan Magic";
 String promoName   = "Robert Dolan";
 String promoBio    = "Close-Up Magician & Mentalist";
-String promoSocial    = "@robertmagic";
+String promoSocial    = "";
 String promoSocialLbl = "Robert's Socials";
-String promoWeb       = "robertdolanmagic.com";
+String promoWeb       = "";
 String promoWebLbl    = "Robert's Website";
 String promoPhone     = "";
 String promoPhoneLbl  = "Phone";
@@ -111,10 +111,12 @@ String flashBannerMsg = "";
 uint16_t flashBannerColor = TFT_YELLOW;
 unsigned long flashBannerUntilMs = 0;
 
-// Thread-safe BLE command queue (NimBLE runs on Core 0, loop() runs on Core 1)
+// Thread-safe 16-slot BLE command ring buffer (NimBLE runs on Core 0, loop() runs on Core 1)
 portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
-volatile bool hasPendingBleCmd = false;
-String pendingBleCmd = "";
+#define BLE_Q_SIZE 16
+String bleQueue[BLE_Q_SIZE];
+volatile int bleQHead = 0;
+volatile int bleQTail = 0;
 
 // CHaSeD Suit & Card Input State
 const char* suitNames[4] = { "Clubs", "Hearts", "Spades", "Diamonds" };
@@ -774,8 +776,11 @@ class WriteCallback : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
     std::string val = pChar->getValue();
     portENTER_CRITICAL(&bleMux);
-    pendingBleCmd = String(val.c_str());
-    hasPendingBleCmd = true;
+    int nextTail = (bleQTail + 1) % BLE_Q_SIZE;
+    if (nextTail != bleQHead) {
+      bleQueue[bleQTail] = String(val.c_str());
+      bleQTail = nextTail;
+    }
     portEXIT_CRITICAL(&bleMux);
   }
 };
@@ -912,14 +917,15 @@ String buildPromoRow(const String& lbl, const String& val) {
 
 String buildPromoHtml() {
   String h = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
+  h += "<meta name='format-detection' content='telephone=no, email=no, address=no'>";
   h += "<title>" + escHtml(promoName) + "</title><style>";
   h += "body{margin:0;background:#0a0a0c;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box;}";
+  h += "a{color:#fff;text-decoration:none;}";
   h += ".card{width:100%;max-width:380px;background:#141416;border:1px solid rgba(255,255,255,0.12);border-radius:24px;padding:30px 22px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.6);}";
   h += "h1{margin:0 0 6px;font-size:26px;font-weight:700;letter-spacing:-0.5px;color:#fff;}";
   h += ".bio{color:#a1a1aa;font-size:14px;margin:0 0 22px;line-height:1.4;}";
   h += ".row{background:#1e1e22;border:1px solid rgba(255,255,255,0.07);border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:15px;font-weight:600;color:#fff;word-break:break-word;cursor:pointer;}";
   h += ".lbl{font-size:11px;color:#8e8e93;text-transform:uppercase;letter-spacing:0.6px;display:block;margin-bottom:3px;font-weight:700;}";
-  h += ".btn{display:block;width:100%;box-sizing:border-box;background:#ffffff;color:#000000;text-decoration:none;padding:15px;border-radius:14px;font-size:16px;font-weight:700;margin-top:16px;}";
   h += ".note{margin:14px 0 0;font-size:12px;color:#71717a;line-height:1.4;}";
   h += "</style></head><body><div class='card'>";
   h += "<h1>" + escHtml(promoName) + "</h1>";
@@ -928,7 +934,6 @@ String buildPromoHtml() {
   h += buildPromoRow(promoWebLbl, promoWeb);
   h += buildPromoRow(promoEmailLbl, promoEmail);
   h += buildPromoRow(promoPhoneLbl, promoPhone);
-  h += "<a class='btn' href='/contact.vcf'>Save Contact</a>";
   h += "<p class='note'>Tap any item above to copy &amp; save it for later.</p>";
   h += "</div><script>";
   h += "function cp(el){var v=el.getAttribute('data-val'),s=el.querySelector('.val'),o=s.textContent;";
@@ -1029,6 +1034,12 @@ void setupLocalServer() {
       webServer.send(400, "application/json", "{\"ok\":false,\"error\":\"empty\"}");
     }
   };
+  webServer.on("/api/cmd", HTTP_OPTIONS, []() {
+    webServer.sendHeader("Access-Control-Allow-Origin", "*");
+    webServer.sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    webServer.sendHeader("Access-Control-Allow-Headers", "*");
+    webServer.send(204, "text/plain", "");
+  });
   webServer.on("/api/cmd", HTTP_POST, handleCmd);
   webServer.on("/api/cmd", HTTP_GET, handleCmd);
 
@@ -1154,12 +1165,12 @@ void loop() {
   dnsServer.processNextRequest();
   webServer.handleClient();
 
-  // Safely process any BLE command on Core 1
-  if (hasPendingBleCmd) {
+  // Safely process ALL queued BLE commands in order on Core 1
+  while (bleQHead != bleQTail) {
     String cmd;
     portENTER_CRITICAL(&bleMux);
-    cmd = pendingBleCmd;
-    hasPendingBleCmd = false;
+    cmd = bleQueue[bleQHead];
+    bleQHead = (bleQHead + 1) % BLE_Q_SIZE;
     portEXIT_CRITICAL(&bleMux);
     processBleCommand(cmd);
   }

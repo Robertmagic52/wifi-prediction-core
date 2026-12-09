@@ -1021,11 +1021,11 @@
           </div>
           <div class="sheet-row">
             <input type="text" id="promoSocialLblIn" class="sheet-input left" value="Robert's Socials" style="width:125px;color:#8e8e93;">
-            <input type="text" id="promoSocialIn" class="sheet-input" value="@robertmagic" style="color:#fff;width:165px;">
+            <input type="text" id="promoSocialIn" class="sheet-input" placeholder="@yourhandle" style="color:#fff;width:165px;">
           </div>
           <div class="sheet-row">
             <input type="text" id="promoWebLblIn" class="sheet-input left" value="Robert's Website" style="width:125px;color:#8e8e93;">
-            <input type="text" id="promoWebIn" class="sheet-input" value="robertdolanmagic.com" style="color:#fff;width:165px;">
+            <input type="text" id="promoWebIn" class="sheet-input" placeholder="yourwebsite.com" style="color:#fff;width:165px;">
           </div>
           <div class="sheet-row">
             <input type="text" id="promoPhoneLblIn" class="sheet-input left" value="Phone" style="width:125px;color:#8e8e93;">
@@ -1036,7 +1036,7 @@
             <input type="email" id="promoEmailIn" class="sheet-input" placeholder="you@domain.com" style="color:#fff;width:165px;">
           </div>
           <input type="file" id="promoVcfFile" accept=".vcf,text/vcard" style="display:none;">
-          <div class="sheet-row sheet-action" id="btnUploadVcf">Upload Custom .vcf Contact Card</div>
+          <div class="sheet-row sheet-action" id="btnUploadVcf" style="display:none;">Upload Custom .vcf Contact Card</div>
           <div class="sheet-row" id="promoVcfRow" style="display:none;">
             <span id="promoVcfStatus" style="color:#30d158;font-size:13px;">Custom .vcf loaded ✓</span>
             <span id="btnClearVcf" style="color:#ff453a;font-size:14px;cursor:pointer;">Remove</span>
@@ -3061,8 +3061,8 @@
       ["promoSsidIn", "magic_promo_ssid", "Robert Dolan Magic"],
       ["promoNameIn", "magic_promo_name", "Robert Dolan"],
       ["promoBioIn", "magic_promo_bio", "Close-Up Magician & Mentalist"],
-      ["promoSocialIn", "magic_promo_social", "@robertmagic"],
-      ["promoWebIn", "magic_promo_web", "robertdolanmagic.com"],
+      ["promoSocialIn", "magic_promo_social", ""],
+      ["promoWebIn", "magic_promo_web", ""],
       ["promoPhoneIn", "magic_promo_phone", ""],
       ["promoEmailIn", "magic_promo_email", ""],
       ["promoSocialLblIn", "magic_promo_social_lbl", "Robert's Socials"],
@@ -3157,10 +3157,6 @@
         };
         card.appendChild(row);
       });
-      const btn = document.createElement("div");
-      btn.style.cssText = "background:#ffffff;color:#000000;padding:15px;border-radius:14px;font-size:16px;font-weight:700;margin-top:16px;";
-      btn.textContent = "Save Contact";
-      card.appendChild(btn);
       const note = document.createElement("p");
       note.style.cssText = "margin:14px 0 0;font-size:12px;color:#8e8e93;line-height:1.4;";
       note.textContent = "Tap any item above to copy & save it for later.";
@@ -3195,7 +3191,7 @@
       for (const c of cmds) {
         const ok = await sendCoreCommand(c);
         if (ok) anyOk = true;
-        await new Promise(r => setTimeout(r, 45));
+        await new Promise(r => setTimeout(r, 110));
       }
       return anyOk;
     }
