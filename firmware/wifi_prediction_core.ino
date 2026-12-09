@@ -273,16 +273,23 @@ void drawScreen() {
     M5.Display.println("or Wi-Fi/BLE...");
   }
 
-  // Bottom Button Legend (Single-click + Double-click 2x functions)
+  // Bottom Button Legend (each 2x label centered directly above its button)
   M5.Display.drawFastHLine(0, h - 42, w, TFT_DARKGREY);
+  int colA = w / 6;
+  int colB = w / 2;
+  int colC = (w * 5) / 6;
+  M5.Display.setTextDatum(top_center);
   M5.Display.setTextSize(1);
   M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  M5.Display.setCursor(isPortrait ? 6 : 12, h - 36);
-  M5.Display.print(isPortrait ? "2x:Clr  2x:Stop  2x:Dim" : "2x:Clear      2x:Stop       2x:Dim");
+  M5.Display.drawString("2x:Clr",  colA, h - 36);
+  M5.Display.drawString("2x:Stop", colB, h - 36);
+  M5.Display.drawString("2x:Dim",  colC, h - 36);
   M5.Display.setTextSize(2);
   M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  M5.Display.setCursor(isPortrait ? 6 : 14, h - 22);
-  M5.Display.print(isPortrait ? "[S]  [+5]  [+1]" : "[Suit]    [+5]     [+1]");
+  M5.Display.drawString(isPortrait ? "[S]" : "[Suit]", colA, h - 22);
+  M5.Display.drawString("[+5]", colB, h - 22);
+  M5.Display.drawString("[+1]", colC, h - 22);
+  M5.Display.setTextDatum(top_left);
 }
 
 void triggerFlashBanner(const String& msg, uint16_t color, unsigned long durationMs = 1200) {
@@ -315,7 +322,7 @@ void stopBroadcast() {
   selectedSuit = -1;
   selectedValue = 0;
   pendingCardLock = false;
-  triggerFlashBanner("CLEARED", TFT_ORANGE, 1200);
+  triggerFlashBanner("STOPPED", TFT_ORANGE, 1200);
 }
 
 void enablePromoMode() {
