@@ -701,6 +701,10 @@ void processBleCommand(String input) {
 }
 
 class ServerCallbacks : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo) override {
+    // 30-60ms interval, 4.0s supervision timeout so Wi-Fi bursts never drop BLE
+    pServer->updateConnParams(connInfo.getConnHandle(), 24, 48, 0, 400);
+  }
   void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override {
     NimBLEDevice::startAdvertising();
   }
@@ -1047,15 +1051,16 @@ void setup() {
   M5.Display.setRotation(screenRotation);
   M5.Display.setBrightness(screenBrightness);
 
-  // Use AP+STA mode with modem sleep disabled so iPhones join reliably without handshake timeouts
+  // AP+STA mode with WIFI_PS_MIN_MODEM (required by Espressif for rock-solid Wi-Fi + BLE coexistence)
   WiFi.mode(WIFI_AP_STA);
-  WiFi.setSleep(false);
+  esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
   WiFi.softAP(apSsid.c_str(), apPass.c_str(), WIFI_CHANNEL, 0);
   delay(100);
   setupLocalServer();
 
-  // Start BLE Server disguised as a common tracker
+  // Start BLE Server disguised as a common tracker (max TX power + fast advertising)
   NimBLEDevice::init("Tile_8F2A");
+  NimBLEDevice::setPower(ESP_PWR_LVL_P9);
   NimBLEDevice::setMTU(512);
   NimBLEServer* pServer = NimBLEDevice::createServer();
   pServer->setCallbacks(new ServerCallbacks());
@@ -1077,6 +1082,8 @@ void setup() {
   pAdv->setName("Tile_8F2A");
   pAdv->enableScanResponse(true);
   pAdv->addServiceUUID(SERVICE_UUID);
+  pAdv->setMinInterval(32);  // 20ms fast discovery
+  pAdv->setMaxInterval(64);  // 40ms
   pAdv->start();
 
   lastScreenWakeMs = millis();
