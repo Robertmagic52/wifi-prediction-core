@@ -669,28 +669,33 @@
       padding: 0 16px 7px;
     }
     .sheet-tabs {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 4px;
-      background: #1c1c1e;
-      padding: 4px;
-      margin: 12px 16px 2px;
-      border-radius: 12px;
+      display: flex;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      gap: 6px;
+      padding: 4px 16px 10px;
+      margin: 2px 0 0;
+      flex-shrink: 0;
     }
+    .sheet-tabs::-webkit-scrollbar { display: none; }
     .sheet-tab-btn {
-      background: transparent;
-      border: 0;
+      flex-shrink: 0;
+      background: #1c1c1e;
+      border: 1px solid rgba(255,255,255,0.08);
       color: var(--ios-muted);
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 600;
-      padding: 8px 2px;
-      border-radius: 9px;
+      padding: 8px 14px;
+      border-radius: 999px;
       cursor: pointer;
+      white-space: nowrap;
       transition: background 0.15s ease, color 0.15s ease;
     }
     .sheet-tab-btn.active {
-      background: #3a3a3c;
-      color: #fff;
+      background: #ffffff;
+      color: #000000;
+      border-color: #ffffff;
     }
     .sheet-pane { display: none; }
     .sheet-pane.active { display: block; }
@@ -859,18 +864,21 @@
     </div>
 
     <div class="sheet-tabs" id="settingsTabs">
-      <button type="button" class="sheet-tab-btn active" data-pane="paneGeneral">General</button>
+      <button type="button" class="sheet-tab-btn active" data-pane="paneGeneral">Device</button>
+      <button type="button" class="sheet-tab-btn" data-pane="paneGlitch">Glitch</button>
+      <button type="button" class="sheet-tab-btn" data-pane="panePromo">Promo</button>
       <button type="button" class="sheet-tab-btn" data-pane="panePresets">Presets</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneCard">Cards</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneMoabt">MOABT</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneLeet">Lookalikes</button>
-      <button type="button" class="sheet-tab-btn" data-pane="paneTutorial">Tutorial</button>
+      <button type="button" class="sheet-tab-btn online-only" data-pane="paneApi">API</button>
+      <button type="button" class="sheet-tab-btn" data-pane="paneTutorial">Help</button>
     </div>
 
     <div class="sheet-body">
-      <!-- TAB 1: GENERAL -->
+      <!-- TAB 1: DEVICE & HARDWARE -->
       <div class="sheet-pane active" id="paneGeneral">
-        <div class="sheet-header">Device &amp; Connection</div>
+        <div class="sheet-header">Connection</div>
         <div class="sheet-group">
           <div class="sheet-row online-only">
             <span>Connection Mode</span>
@@ -880,17 +888,64 @@
               <option value="BLE">Bluetooth (BLE)</option>
             </select>
           </div>
+          <div class="sheet-row sheet-action online-only" id="btnBleConnect">Connect M5Stack Core (BLE)</div>
+          <div class="sheet-row sheet-action" id="btnTestLocal">Test Local Server (magic.hacker)</div>
+          <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
+        </div>
+
+        <div class="sheet-header">Core Display &amp; Power</div>
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <span>Core Brightness</span>
+            <input type="range" id="brightnessSlider" min="10" max="255" value="128" style="width:130px;accent-color:#0a84ff;">
+          </div>
+          <div class="sheet-row">
+            <span>Core Screen Rotation</span>
+            <select id="rotationSelect" class="sheet-select">
+              <option value="1" selected>90° (Default)</option>
+              <option value="3">270° (Flipped)</option>
+              <option value="0">0° (Portrait)</option>
+              <option value="2">180° (Portrait Flip)</option>
+            </select>
+          </div>
+          <div class="sheet-row">
+            <span>Screen Auto-Off</span>
+            <select id="autoStealthSelect" class="sheet-select">
+              <option value="0">Never</option>
+              <option value="10">10s</option>
+              <option value="15">15s</option>
+              <option value="30" selected>30s</option>
+              <option value="60">60s</option>
+              <option value="120">2m</option>
+            </select>
+          </div>
+          <div class="sheet-row">
+            <span>Auto-Stop Broadcast</span>
+            <select id="autoStopSelect" class="sheet-select">
+              <option value="0">Never (Manual Stop)</option>
+              <option value="30">30s</option>
+              <option value="60">60s</option>
+              <option value="90" selected>90s</option>
+              <option value="120">2m</option>
+              <option value="180">3m</option>
+            </select>
+          </div>
+          <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
+        </div>
+
+        <div class="sheet-header">Core Wi-Fi Hotspot</div>
+        <div class="sheet-group">
           <div class="sheet-row">
             <span>Device Wi-Fi Name</span>
             <input type="text" id="apSsidInput" class="sheet-input" value="WIFI" placeholder="WIFI" maxlength="31" style="color:#fff;width:140px;">
           </div>
           <div class="sheet-row sheet-action" id="btnSaveApSsid">Save &amp; Restart Device Wi-Fi</div>
-          <div class="sheet-row sheet-action" id="btnTestLocal">Test Local Server (magic.hacker)</div>
-          <div class="sheet-row sheet-action online-only" id="btnBleConnect">Connect M5Stack Core (BLE)</div>
-          <div class="sheet-row sheet-action" id="btnScanRoom">Scan Real Room Wi-Fi</div>
         </div>
+      </div>
 
-        <div class="sheet-header">Performance &amp; Glitch</div>
+      <!-- TAB 2: GLITCH & LOCKSCREEN -->
+      <div class="sheet-pane" id="paneGlitch">
+        <div class="sheet-header">Reveal &amp; Glitch</div>
         <div class="sheet-group">
           <div class="sheet-row">
             <span>Display Style</span>
@@ -935,52 +990,29 @@
             <span>Flood 50x + Broadcast</span>
             <input type="checkbox" id="chkFlood" checked style="width:20px;height:20px;accent-color:#30d158;">
           </div>
-          <div class="sheet-row">
-            <span>Auto-Stop Broadcast</span>
-            <select id="autoStopSelect" class="sheet-select">
-              <option value="0">Never (Manual Stop)</option>
-              <option value="30">30s</option>
-              <option value="60">60s</option>
-              <option value="90" selected>90s</option>
-              <option value="120">2m</option>
-              <option value="180">3m</option>
-            </select>
-          </div>
-          <div class="sheet-row">
-            <span>Core Brightness</span>
-            <input type="range" id="brightnessSlider" min="10" max="255" value="128" style="width:130px;accent-color:#0a84ff;">
-          </div>
-          <div class="sheet-row">
-            <span>Core Screen Rotation</span>
-            <select id="rotationSelect" class="sheet-select">
-              <option value="1" selected>90° (Default)</option>
-              <option value="3">270° (Flipped)</option>
-              <option value="0">0° (Portrait)</option>
-              <option value="2">180° (Portrait Flip)</option>
-            </select>
-          </div>
-          <div class="sheet-row">
-            <span>Screen Auto-Off</span>
-            <select id="autoStealthSelect" class="sheet-select">
-              <option value="0">Never</option>
-              <option value="10">10s</option>
-              <option value="15">15s</option>
-              <option value="30" selected>30s</option>
-              <option value="60">60s</option>
-              <option value="120">2m</option>
-            </select>
-          </div>
-          <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
         </div>
 
-        <div class="sheet-header">Promo Mode (Captive Portal)</div>
+        <div class="sheet-header">Lockscreen &amp; Sync</div>
+        <div class="sheet-group">
+          <div class="sheet-row sheet-action" id="btnChooseWall">Set Lockscreen Wallpaper</div>
+          <div class="sheet-row sheet-action" id="btnClearWall" style="color:#ff453a;">Remove Wallpaper</div>
+          <div class="sheet-row online-only">
+            <span>Cloud Sync</span>
+            <span id="cloudSyncStatus" style="color:#8e8e93;font-size:14px;">Checking...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: PROMO MODE -->
+      <div class="sheet-pane" id="panePromo">
+        <div class="sheet-header">Promo Card &amp; Captive Portal</div>
         <div class="sheet-group">
           <div class="sheet-row">
             <span>Promo Wi-Fi Name</span>
             <input type="text" id="promoSsidIn" class="sheet-input" value="Robert Dolan Magic" maxlength="31" style="color:#fff;width:170px;">
           </div>
           <div class="sheet-row">
-            <span>Display Name</span>
+            <span>Card Header Name</span>
             <input type="text" id="promoNameIn" class="sheet-input" value="Robert Dolan" style="color:#fff;width:170px;">
           </div>
           <div class="sheet-row">
@@ -1009,25 +1041,22 @@
             <span id="promoVcfStatus" style="color:#30d158;font-size:13px;">Custom .vcf loaded ✓</span>
             <span id="btnClearVcf" style="color:#ff453a;font-size:14px;cursor:pointer;">Remove</span>
           </div>
+        </div>
+
+        <div class="sheet-header">Promo Controls</div>
+        <div class="sheet-group">
           <div class="sheet-row sheet-action" id="btnPreviewPromo">Preview Promo Card</div>
           <div class="sheet-row sheet-action" id="btnSavePromo">Save Promo Card to Core</div>
           <div class="sheet-row sheet-action" id="btnPromoOn" style="color:#30d158;">Enable Promo Mode (Open Wi-Fi)</div>
           <div class="sheet-row sheet-action" id="btnPromoOff" style="color:#ff9f0a;">Back to Perform Mode (WIFI)</div>
         </div>
+      </div>
 
-        <div class="sheet-header">Lockscreen</div>
+      <!-- TAB: API PEEKS (ONLINE ONLY) -->
+      <div class="sheet-pane online-only" id="paneApi">
+        <div class="sheet-header">API Peeks (Hold bottom-right corner)</div>
+        <div class="sheet-group" id="settingsApiList"></div>
         <div class="sheet-group">
-          <div class="sheet-row sheet-action" id="btnChooseWall">Set Lockscreen Wallpaper</div>
-          <div class="sheet-row sheet-action" id="btnClearWall" style="color:#ff453a;">Remove Wallpaper</div>
-          <div class="sheet-row online-only">
-            <span>Cloud Sync</span>
-            <span id="cloudSyncStatus" style="color:#8e8e93;font-size:14px;">Checking...</span>
-          </div>
-        </div>
-
-        <div class="sheet-header online-only">API Peeks (Hold bottom-right corner)</div>
-        <div class="sheet-group online-only" id="settingsApiList"></div>
-        <div class="sheet-group online-only">
           <div class="sheet-row">
             <input type="text" id="newApiName" class="sheet-input left" placeholder="Label (e.g. SmartCalc)">
           </div>
