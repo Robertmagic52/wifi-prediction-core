@@ -3147,8 +3147,9 @@
     });
     document.getElementById("btnPromoOn").addEventListener("click", async () => {
       await sendCoreCommand(buildPromoCfgCmd());
+      await new Promise(r => setTimeout(r, 150));
       const ok = await sendCoreCommand("PROMO:ON");
-      alert(ok ? "Promo Mode ON! Open Wi-Fi is now live." : "Connect to Core first.");
+      alert(ok ? "Promo Mode ON! Tap the #1 top open Wi-Fi to open your Promo Card." : "Connect to Core first.");
     });
     document.getElementById("btnPromoOff").addEventListener("click", async () => {
       const ok = await sendCoreCommand("PROMO:OFF");

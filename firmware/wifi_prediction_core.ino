@@ -107,6 +107,9 @@ unsigned long lastBatDrawMs = 0;
 unsigned long lastScreenWakeMs = 0;
 unsigned long promoComboStartMs = 0;
 bool promoComboHandled = false;
+String flashBannerMsg = "";
+uint16_t flashBannerColor = TFT_YELLOW;
+unsigned long flashBannerUntilMs = 0;
 
 // Thread-safe BLE command queue (NimBLE runs on Core 0, loop() runs on Core 1)
 portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
@@ -233,9 +236,15 @@ void drawScreen() {
 
   M5.Display.drawFastHLine(0, 32, w, TFT_DARKGREY);
 
-  // Main Content: card builder or active peek/SSIDs
+  // Main Content: flash banner, card builder, or active peek/SSIDs
   M5.Display.setCursor(8, 46);
-  if (pendingCardLock || (selectedSuit >= 0 || selectedValue > 0)) {
+  if (flashBannerMsg.length() > 0 && millis() < flashBannerUntilMs) {
+    M5.Display.setTextColor(flashBannerColor, TFT_BLACK);
+    M5.Display.setTextSize(3);
+    int tx = max(8, (w - (int)flashBannerMsg.length() * 18) / 2);
+    M5.Display.setCursor(tx, (h / 2) - 18);
+    M5.Display.print(flashBannerMsg);
+  } else if (pendingCardLock || (selectedSuit >= 0 || selectedValue > 0)) {
     M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
     M5.Display.setTextSize(2);
     M5.Display.println("CARD INPUT:");
@@ -264,12 +273,23 @@ void drawScreen() {
     M5.Display.println("or Wi-Fi/BLE...");
   }
 
-  // Bottom Button Legend
-  M5.Display.drawFastHLine(0, h - 34, w, TFT_DARKGREY);
+  // Bottom Button Legend (Single-click + Double-click 2x functions)
+  M5.Display.drawFastHLine(0, h - 42, w, TFT_DARKGREY);
+  M5.Display.setTextSize(1);
+  M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  M5.Display.setCursor(isPortrait ? 6 : 12, h - 36);
+  M5.Display.print(isPortrait ? "2x:Clr  2x:Stop  2x:Dim" : "2x:Clear      2x:Stop       2x:Dim");
   M5.Display.setTextSize(2);
   M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  M5.Display.setCursor(isPortrait ? 6 : 14, h - 26);
+  M5.Display.setCursor(isPortrait ? 6 : 14, h - 22);
   M5.Display.print(isPortrait ? "[S]  [+5]  [+1]" : "[Suit]    [+5]     [+1]");
+}
+
+void triggerFlashBanner(const String& msg, uint16_t color, unsigned long durationMs = 1200) {
+  flashBannerMsg = msg;
+  flashBannerColor = color;
+  flashBannerUntilMs = millis() + durationMs;
+  wakeScreen();
 }
 
 void wakeScreen() {
@@ -284,7 +304,7 @@ void clearCardInput() {
   selectedSuit = -1;
   selectedValue = 0;
   pendingCardLock = false;
-  wakeScreen();
+  triggerFlashBanner("CLEARED", TFT_YELLOW, 1200);
 }
 
 void stopBroadcast() {
@@ -295,7 +315,7 @@ void stopBroadcast() {
   selectedSuit = -1;
   selectedValue = 0;
   pendingCardLock = false;
-  wakeScreen();
+  triggerFlashBanner("CLEARED", TFT_ORANGE, 1200);
 }
 
 void enablePromoMode() {
@@ -304,18 +324,27 @@ void enablePromoMode() {
   ssidCount = 0;
   beaconIndex = 0;
   promoMode = true;
-  String topPromo = ". " + promoSsid;
+
+  // Real connectable Open SoftAP uses a leading space (" " = 0x20) so it ALWAYS sorts
+  // #1 at the very top, ABOVE all 49 ". " (0x2E) flood rows! Empty "" = Open (no password).
+  String cleanPromo = promoSsid;
+  cleanPromo.trim();
+  if (cleanPromo.startsWith(". ")) cleanPromo = cleanPromo.substring(2);
+  String topPromo = " " + cleanPromo;
   if (topPromo.length() > 31) topPromo = topPromo.substring(0, 31);
-  WiFi.softAP(topPromo.c_str(), nullptr, WIFI_CHANNEL, 0);
-  String pBase = promoSsid;
-  pBase.trim();
-  if (pBase.startsWith(". ")) pBase = pBase.substring(2);
-  if (pBase.length() > 17) pBase = pBase.substring(0, 17);
+  WiFi.softAP(topPromo.c_str(), "", WIFI_CHANNEL, 0);
+  delay(80);
+  esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
+
+  // Cap base at 16 chars so ". " (2) + 0..6 leading spaces + 16 + 0..7 trailing spaces <= 31 bytes
+  // guaranteeing all 49 extra open SSIDs are 100% unique and sort strictly BELOW the #1 real AP!
+  String pBase = cleanPromo;
+  if (pBase.length() > 16) pBase = pBase.substring(0, 16);
   ssidCount = 49;
   beaconIndex = 0;
   for (int i = 0; i < ssidCount; i++) {
-    int extraSpaces = 1 + (i / 8); // 1..7 spaces after ". " so real AP (". Name") sorts #1
-    int trail = i % 8;
+    int extraSpaces = (i / 8); // 0..6 spaces after ". "
+    int trail = i % 8;         // 0..7 trailing spaces
     String line = ". ";
     for (int s = 0; s < extraSpaces; s++) line += ' ';
     line += pBase;
@@ -532,8 +561,8 @@ void processBleCommand(String input) {
     prefs.putString("pPhoneL", promoPhoneLbl);
     prefs.putString("pEmailL", promoEmailLbl);
     prefs.end();
-    if (promoMode) WiFi.softAP(promoSsid.c_str(), nullptr, WIFI_CHANNEL, 0);
-    drawScreen();
+    if (promoMode) enablePromoMode();
+    else drawScreen();
     return;
   }
   if (input.startsWith("TIMER:") || input.startsWith("timer:")) {
@@ -1055,6 +1084,12 @@ void loop() {
   }
 
   handlePhysicalButtons();
+
+  // Dismiss temporary flash banner ("CLEARED") once its timer expires
+  if (flashBannerMsg.length() > 0 && millis() >= flashBannerUntilMs) {
+    flashBannerMsg = "";
+    drawScreen();
+  }
 
   if (screenOn && !pendingCardLock && (millis() - lastBatDrawMs > 30000)) {
     drawScreen();
