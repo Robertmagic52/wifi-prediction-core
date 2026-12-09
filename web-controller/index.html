@@ -868,7 +868,6 @@
       <button type="button" class="sheet-tab-btn" data-pane="paneGlitch">Glitch</button>
       <button type="button" class="sheet-tab-btn" data-pane="panePromo">Promo</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneModes">Modes</button>
-      <button type="button" class="sheet-tab-btn" data-pane="paneSounds">Sounds</button>
       <button type="button" class="sheet-tab-btn" data-pane="panePresets">Presets</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneCard">Cards</button>
       <button type="button" class="sheet-tab-btn" data-pane="paneMoabt">MOABT</button>
@@ -931,6 +930,10 @@
               <option value="120">2m</option>
               <option value="180">3m</option>
             </select>
+          </div>
+          <div class="sheet-row">
+            <span>BLE-Only Eco Standby</span>
+            <input type="checkbox" id="chkEcoStandby" checked style="width:20px;height:20px;accent-color:#30d158;">
           </div>
           <div class="sheet-row sheet-action" id="btnStealthDim">Stealth Dim Core Screen</div>
         </div>
@@ -1061,7 +1064,7 @@
         </div>
       </div>
 
-      <!-- TAB: MODES (API / ANAGRAM / CRIB) -->
+      <!-- TAB: MODES (API / CRIB) -->
       <div class="sheet-pane" id="paneModes">
         <div class="sheet-header">Active Core Side Mode (2x Btn B or Hold A+B)</div>
         <div class="sheet-group">
@@ -1069,63 +1072,17 @@
             <span>Active Side Mode</span>
             <select id="sideModeSelect" class="sheet-select">
               <option value="0" selected>API Monitor</option>
-              <option value="1">Progressive Anagram</option>
-              <option value="2">Crib Viewer</option>
+              <option value="1">Crib Viewer</option>
             </select>
           </div>
         </div>
 
-        <div class="sheet-header">Progressive Anagram Words (Comma Separated)</div>
+        <div class="sheet-header">Crib Notes</div>
         <div class="sheet-group">
           <div class="sheet-row" style="display:block;">
-            <textarea id="anagWordsInput" rows="3" style="width:100%;background:transparent;border:0;color:#fff;font-size:14px;outline:none;resize:vertical;" placeholder="CIRCLE,CROSS,WAVES,SQUARE,STAR">CIRCLE,CROSS,WAVES,SQUARE,STAR</textarea>
-          </div>
-          <div class="sheet-row sheet-action" id="btnSaveAnag">Save Anagram List to Core</div>
-        </div>
-
-        <div class="sheet-header">Crib Text</div>
-        <div class="sheet-group">
-          <div class="sheet-row" style="display:block;">
-            <textarea id="cribTextInput" rows="4" style="width:100%;background:transparent;border:0;color:#fff;font-size:14px;outline:none;resize:vertical;" placeholder="Paste your crib notes here..."></textarea>
+            <textarea id="cribTextInput" rows="5" style="width:100%;background:transparent;border:0;color:#fff;font-size:14px;outline:none;resize:vertical;" placeholder="Paste your crib notes here..."></textarea>
           </div>
           <div class="sheet-row sheet-action" id="btnSaveCrib">Save Crib to Core</div>
-        </div>
-      </div>
-
-      <!-- TAB: SOUNDS (BUILT-IN CORE SPEAKER + SPIFFS FLASH) -->
-      <div class="sheet-pane" id="paneSounds">
-        <div class="sheet-header">Core Speaker &amp; Audio Clips (No SD Card)</div>
-        <div class="sheet-group">
-          <div class="sheet-row">
-            <span>Speaker Volume</span>
-            <input type="range" id="sfxVolumeSlider" min="0" max="255" value="200" style="width:130px;accent-color:#0a84ff;">
-          </div>
-          <div class="sheet-row">
-            <span>Auto-Play on Glitch</span>
-            <select id="glitchSoundSelect" class="sheet-select">
-              <option value="" selected>None</option>
-            </select>
-          </div>
-          <div class="sheet-row sheet-action" id="btnStopSfx" style="color:#ff9f0a;">Stop Audio Playback</div>
-        </div>
-
-        <div class="sheet-header">Upload Audio Clip to Core (Local Wi-Fi)</div>
-        <div class="sheet-group">
-          <div class="sheet-row">
-            <span>Clip Name</span>
-            <input type="text" id="sfxNameInput" class="sheet-input" placeholder="e.g. glitch or ding" maxlength="20" style="color:#fff;width:160px;">
-          </div>
-          <input type="file" id="sfxFileInput" accept="audio/*" style="display:none;">
-          <div class="sheet-row sheet-action" id="btnUploadSfx">Choose &amp; Upload Audio (.mp3 / .m4a / .wav)</div>
-          <div class="sheet-row" id="sfxUploadStatus" style="display:none;color:#30d158;font-size:13px;"></div>
-        </div>
-
-        <div class="sheet-header">Saved Clips on Core</div>
-        <div class="sheet-group" id="sfxClipsList">
-          <div class="sheet-row" style="color:#8e8e93;font-size:13px;">Tap Refresh or upload a clip on Local Wi-Fi</div>
-        </div>
-        <div class="sheet-group">
-          <div class="sheet-row sheet-action" id="btnRefreshSfx">Refresh Clips List</div>
         </div>
       </div>
 
@@ -1263,7 +1220,9 @@
         <div class="sheet-header">5 · Core Physical Buttons (Pocket)</div>
         <div class="sheet-group">
           <div class="sheet-row"><span><strong>Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Next Suit / +5 / +1 (Hold = subtract)</span></div>
-          <div class="sheet-row"><span><strong>Double-Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Stop &amp; Clear / API Monitor / Stealth Dim</span></div>
+          <div class="sheet-row"><span><strong>Double-Click A / B / C</strong></span><span style="color:#8e8e93;font-size:13px;">Universal Stop / API or Crib / Stealth Dim</span></div>
+          <div class="sheet-row"><span><strong>Hold A + B (0.6s)</strong></span><span style="color:#8e8e93;font-size:13px;">Switch Side Mode (API ↔ Crib)</span></div>
+          <div class="sheet-row"><span><strong>Hold B + C (0.6s)</strong></span><span style="color:#8e8e93;font-size:13px;">Toggle Local Wi-Fi (Eco ↔ Always On)</span></div>
           <div class="sheet-row"><span><strong>Hold A + C (0.8s)</strong></span><span style="color:#8e8e93;font-size:13px;">Toggle Promo Mode (Open Wi-Fi)</span></div>
         </div>
       </div>
@@ -3358,25 +3317,23 @@
       alert(ok ? "Back in Perform Mode (WIFI / magic.hacker)." : "Connect to Core first.");
     });
 
-    // ================= MODES (API / ANAGRAM / CRIB) =================
+    // ================= MODES (API / CRIB) & ECO STANDBY =================
+    const chkEcoStandby = document.getElementById("chkEcoStandby");
+    const savedEco = localStorage.getItem("magic_eco_standby");
+    if (savedEco !== null) chkEcoStandby.checked = savedEco !== "0";
+    chkEcoStandby.addEventListener("change", () => {
+      localStorage.setItem("magic_eco_standby", chkEcoStandby.checked ? "1" : "0");
+      sendCoreCommand("ECO:" + (chkEcoStandby.checked ? "1" : "0"));
+      saveSettingsToCloud();
+    });
+
     const sideModeSelect = document.getElementById("sideModeSelect");
     const savedSideMode = localStorage.getItem("magic_side_mode");
-    if (savedSideMode !== null) sideModeSelect.value = savedSideMode;
+    if (savedSideMode === "0" || savedSideMode === "1") sideModeSelect.value = savedSideMode;
     sideModeSelect.addEventListener("change", () => {
       localStorage.setItem("magic_side_mode", sideModeSelect.value);
       sendCoreCommand("MODE:" + sideModeSelect.value);
       saveSettingsToCloud();
-    });
-
-    const anagWordsInput = document.getElementById("anagWordsInput");
-    const savedAnag = localStorage.getItem("magic_anag_words");
-    if (savedAnag) anagWordsInput.value = savedAnag;
-    document.getElementById("btnSaveAnag").addEventListener("click", async () => {
-      const clean = anagWordsInput.value.replace(/\n/g, ",").trim();
-      localStorage.setItem("magic_anag_words", clean);
-      saveSettingsToCloud();
-      const ok = await sendCoreCommand("ANAG:" + clean);
-      alert(ok ? "Anagram list saved to Core!" : "Saved locally! Connect to Core to push.");
     });
 
     const cribTextInput = document.getElementById("cribTextInput");
@@ -3388,141 +3345,6 @@
       saveSettingsToCloud();
       const ok = await sendCoreCommand("CRIB:" + txt);
       alert(ok ? "Crib saved to Core!" : "Saved locally! Connect to Core to push.");
-    });
-
-    // ================= AUDIO UPLOAD & CORE SPEAKER PLAYBACK =================
-    let savedSfxClips = JSON.parse(localStorage.getItem("magic_sfx_clips") || "[]");
-    const sfxVolumeSlider = document.getElementById("sfxVolumeSlider");
-    const savedVol = localStorage.getItem("magic_sfx_vol");
-    if (savedVol !== null) sfxVolumeSlider.value = savedVol;
-    sfxVolumeSlider.addEventListener("change", () => {
-      localStorage.setItem("magic_sfx_vol", sfxVolumeSlider.value);
-      sendCoreCommand("SFX:VOL:" + sfxVolumeSlider.value);
-    });
-    document.getElementById("btnStopSfx").addEventListener("click", () => sendCoreCommand("SFX:STOP"));
-
-    const glitchSoundSelect = document.getElementById("glitchSoundSelect");
-    const savedGlitchSfx = localStorage.getItem("magic_glitch_sfx") || "";
-    glitchSoundSelect.addEventListener("change", () => {
-      localStorage.setItem("magic_glitch_sfx", glitchSoundSelect.value);
-      saveSettingsToCloud();
-    });
-
-    function renderSfxList() {
-      const listEl = document.getElementById("sfxClipsList");
-      listEl.innerHTML = "";
-      glitchSoundSelect.innerHTML = `<option value="">None</option>`;
-      savedSfxClips.forEach(name => {
-        const opt = document.createElement("option");
-        opt.value = name; opt.textContent = name;
-        glitchSoundSelect.appendChild(opt);
-
-        const row = document.createElement("div");
-        row.className = "sheet-row";
-        row.innerHTML = `<span style="font-weight:600;">${name}</span>`;
-        const btns = document.createElement("div");
-        btns.style.cssText = "display:flex;gap:8px;";
-        const playBtn = document.createElement("button");
-        playBtn.type = "button"; playBtn.textContent = "Play";
-        playBtn.style.cssText = "background:#30d158;color:#000;border:0;border-radius:8px;padding:6px 12px;font-size:13px;font-weight:700;cursor:pointer;";
-        playBtn.onclick = () => sendCoreCommand("SFX:PLAY:" + name);
-        const delBtn = document.createElement("button");
-        delBtn.type = "button"; delBtn.textContent = "Del";
-        delBtn.style.cssText = "background:#2c2c30;color:#ff453a;border:0;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600;cursor:pointer;";
-        delBtn.onclick = async () => {
-          await sendCoreCommand("SFX:DEL:" + name);
-          savedSfxClips = savedSfxClips.filter(c => c !== name);
-          localStorage.setItem("magic_sfx_clips", JSON.stringify(savedSfxClips));
-          renderSfxList();
-        };
-        btns.append(playBtn, delBtn);
-        row.appendChild(btns);
-        listEl.appendChild(row);
-      });
-      glitchSoundSelect.value = localStorage.getItem("magic_glitch_sfx") || "";
-      if (savedSfxClips.length === 0) {
-        listEl.innerHTML = `<div class="sheet-row" style="color:#8e8e93;font-size:13px;">No audio clips uploaded yet</div>`;
-      }
-    }
-    renderSfxList();
-
-    async function refreshSfxFromCore() {
-      try {
-        const res = await fetch(`${getLocalBaseUrl()}/api/audio/list`, { cache: "no-store" });
-        if (res.ok) {
-          const arr = await res.json();
-          if (Array.isArray(arr)) {
-            savedSfxClips = arr;
-            localStorage.setItem("magic_sfx_clips", JSON.stringify(savedSfxClips));
-            renderSfxList();
-          }
-        }
-      } catch (_) {}
-    }
-    document.getElementById("btnRefreshSfx").addEventListener("click", refreshSfxFromCore);
-
-    function encodeMono8BitWav(audioBuffer, targetRate = 16000, maxSec = 8) {
-      const src = audioBuffer.getChannelData(0);
-      const srcRate = audioBuffer.sampleRate;
-      const maxSamples = Math.min(Math.floor(audioBuffer.duration * targetRate), targetRate * maxSec);
-      const ratio = srcRate / targetRate;
-      const buf = new ArrayBuffer(44 + maxSamples);
-      const view = new DataView(buf);
-      const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
-      writeStr(0, "RIFF");
-      view.setUint32(4, 36 + maxSamples, true);
-      writeStr(8, "WAVE");
-      writeStr(12, "fmt ");
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true); // PCM
-      view.setUint16(22, 1, true); // Mono
-      view.setUint32(24, targetRate, true);
-      view.setUint32(28, targetRate, true);
-      view.setUint16(32, 1, true);
-      view.setUint16(34, 8, true); // 8-bit unsigned PCM (super compact for ESP32 flash!)
-      writeStr(36, "data");
-      view.setUint32(40, maxSamples, true);
-      for (let i = 0; i < maxSamples; i++) {
-        const s = Math.max(-1, Math.min(1, src[Math.floor(i * ratio)] || 0));
-        view.setUint8(44 + i, Math.round((s + 1) * 127.5));
-      }
-      return new Blob([buf], { type: "audio/wav" });
-    }
-
-    document.getElementById("btnUploadSfx").addEventListener("click", () => {
-      document.getElementById("sfxFileInput").click();
-    });
-    document.getElementById("sfxFileInput").addEventListener("change", async e => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const st = document.getElementById("sfxUploadStatus");
-      st.style.display = "block";
-      st.style.color = "#ffd60a";
-      st.textContent = "Converting & uploading to Core...";
-      try {
-        const rawName = (document.getElementById("sfxNameInput").value.trim() || file.name.replace(/\.[^.]+$/, "")).toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) || "clip1";
-        const arrBuf = await file.arrayBuffer();
-        const actx = new (window.AudioContext || window.webkitAudioContext)();
-        const decoded = await actx.decodeAudioData(arrBuf);
-        const wavBlob = encodeMono8BitWav(decoded, 16000, 8);
-        const fd = new FormData();
-        fd.append("file", wavBlob, rawName + ".wav");
-        const res = await fetch(`${getLocalBaseUrl()}/api/audio?name=${encodeURIComponent(rawName)}`, {
-          method: "POST",
-          body: fd
-        });
-        if (!res.ok) throw new Error("Upload failed (join WIFI / http://magic.hacker first)");
-        if (!savedSfxClips.includes(rawName)) savedSfxClips.push(rawName);
-        localStorage.setItem("magic_sfx_clips", JSON.stringify(savedSfxClips));
-        renderSfxList();
-        st.style.color = "#30d158";
-        st.textContent = `Uploaded "${rawName}" (${Math.round(wavBlob.size / 1024)} KB) ✓`;
-        document.getElementById("sfxNameInput").value = "";
-      } catch (err) {
-        st.style.color = "#ff453a";
-        st.textContent = "Upload failed — join WIFI (http://magic.hacker) to upload audio.";
-      }
-      e.target.value = "";
     });
 
     // ================= APPLE SHORTCUTS PUSH POLLER (/api/push) =================
